@@ -1,0 +1,83 @@
+# =========================
+# 依赖 / 包管理器
+# =========================
+node_modules/
+.pnpm-store/
+.npm/
+.yarn/cache/
+.yarn/unplugged/
+.yarn/build-state.yml
+.yarn/install-state.gz
+.yarn-integrity
+.pnp.*
+
+# =========================
+# 构建产物
+# =========================
+dist/
+build/
+out/
+.next/
+.nuxt/
+.output/
+.vite/
+.turbo/
+.parcel-cache/
+.cache/
+.sass-cache/
+storybook-static/
+*.tsbuildinfo
+
+# =========================
+# 测试 / 覆盖率
+# =========================
+coverage/
+.nyc_output/
+*.lcov
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# =========================
+# 日志 / 运行时数据
+# =========================
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+pids/
+*.pid
+*.pid.lock
+*.seed
+
+# =========================
+# 环境变量
+# =========================
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# =========================
+# 工具缓存
+# =========================
+.eslintcache
+.stylelintcache
+.node_repl_history
+*.tgz
+
+# =========================
+# 编辑器 / 操作系统
+# =========================
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
