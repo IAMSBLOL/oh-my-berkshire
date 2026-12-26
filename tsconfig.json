@@ -1,0 +1,7 @@
+{
+  "files": [],
+  "references": [
+    { "path": "apps/dsh-runtime" },
+    { "path": "apps/berkshire-server" }
+  ]
+}
