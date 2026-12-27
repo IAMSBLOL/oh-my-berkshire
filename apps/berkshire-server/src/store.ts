@@ -10,7 +10,7 @@ type SessionId = z.infer<typeof sessionIdSchema>;
 
 type Outcome =
   | { status: "completed"; output: string }
-  | { status: "failed"; failureCode: RuntimeErrorCode | "unexpected" };
+  | { status: "failed"; failureCode: RuntimeErrorCode | "unexpected" | "persistence_failure" };
 
 interface StartedExecution {
   readonly id: ExecutionId;
@@ -26,6 +26,7 @@ export interface ExecutionStore {
   associate(id: ExecutionId, runtimeSessionId: RuntimeSessionId): Promise<void>;
   finish(id: ExecutionId, outcome: Outcome): Promise<ExecutionRecord>;
   find(id: ExecutionId): Promise<ExecutionRecord | null>;
+  close(): Promise<void>;
 }
 
 export class StoreError extends Error {

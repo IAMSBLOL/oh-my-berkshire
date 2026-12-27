@@ -28,7 +28,7 @@ pnpm --filter dsh-runtime smoke
 
 Server 使用 Prisma 和 SQLite 保存业务 Session 与执行结果。首次 POST /executions 接收 {"text":"要执行的内容"} 并创建 Session，返回 executionId、sessionId、runtimeSessionId、状态、最终 output 和执行时间。后续请求可附带同一 sessionId 继续对话。GET /executions/:id 可查询已保存的执行状态和结果，包括服务重启后仍可读取的记录。Runtime 失败会记录失败类别，并通过 X-Execution-Id 响应头提供失败记录的查询标识，不保存 Runtime 原始错误详情。
 
-无效请求返回 HTTP 400，未知 Session 或执行返回 HTTP 404；Runtime 初始化失败、执行失败和超时分别映射为 HTTP 503、502 和 504。Server 运行端口由经 Zod 校验的 PORT 配置控制，默认值为 3000。DATABASE_URL 使用根目录 .env 配置，默认值为 file:./apps/berkshire-server/berkshire.db。启动时会应用 Prisma 迁移。SQLite 数据库文件和生成的 Prisma Client 均不纳入版本控制。
+无效请求返回 HTTP 400。未知 Session 或执行返回 HTTP 404。Runtime 初始化失败及已关闭 Runtime 返回 HTTP 503，执行失败返回 HTTP 502，执行超时返回 HTTP 504。持久化故障返回通用 HTTP 503 响应，不包含数据库错误详情。Server 运行端口由经 Zod 校验的 PORT 配置控制，默认值为 3000。DATABASE_URL 使用根目录 .env 配置，默认值为 file:./apps/berkshire-server/berkshire.db。启动时会应用 Prisma 迁移。SQLite 数据库文件和生成的 Prisma Client 均不纳入版本控制。
 
 Server 可以直接从 workspace 启动。启动命令会先构建 Server，并从仓库根目录 `.env` 读取配置。至少需要设置 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL` 和 `OPENAI_API_PROTOCOL`，也可以设置 `PORT` 与 `BERKSHIRE_DSH_PATCH_FILE`：
 
@@ -36,4 +36,4 @@ Server 可以直接从 workspace 启动。启动命令会先构建 Server，并�
 pnpm --filter berkshire-server start
 ```
 
-进程收到 SIGINT 或 SIGTERM 后会停止接收请求并关闭 Runtime 与数据库连接。Server 持久化测试通过 fake Runtime 和独立临时 SQLite 文件运行，无需访问真实模型。
+进程收到 SIGINT 或 SIGTERM 后会停止接收请求，再关闭 Runtime 与数据库连接。重复触发关闭会共享同一关闭操作。任一关闭环节失败时，进程以非零状态退出，并报告稳定的 `shutdown_failure` 类别及失败资源，不输出底层错误详情。Server 持久化测试通过 fake Runtime 和独立临时 SQLite 文件运行，无需访问真实模型。

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { z } from "zod";
 import { createRuntimeSessionId, RuntimeError, type Runtime, type RuntimeInput } from "dsh-runtime";
 import { createBerkshireServerApp } from "./app.ts";
-import { PrismaExecutionStore } from "./store.ts";
+import { PrismaExecutionStore, StoreError, type ExecutionStore } from "./store.ts";
 
 const directory = mkdtempSync(join(tmpdir(), "berkshire-test-"));
 const template = join(directory, "migrated.db");
@@ -220,4 +220,43 @@ it("拒绝非法或未知的会话，不写入执行记录，查询未知执行�
   expect((await app.request("/executions/" + crypto.randomUUID())).status).toBe(404);
   expect((await app.request("/executions/invalid")).status).toBe(404);
   expect(database.prepare("SELECT * FROM Execution").all()).toEqual([]);
+});
+
+it("Runtime Session 关联持久化失败后保留可查询的终态诊断", async () => {
+  const failingStore: ExecutionStore = {
+    async start(sessionId) {
+      return store.start(sessionId);
+    },
+    async associate() {
+      throw new StoreError(new Error("private persistence detail"));
+    },
+    async finish(id, outcome) {
+      return store.finish(id, outcome);
+    },
+    async find(id) {
+      return store.find(id);
+    },
+    async close() {
+      return store.close();
+    },
+  };
+  const app = createBerkshireServerApp({
+    store: failingStore,
+    runtime: fakeRuntime(async () => "unused"),
+  });
+
+  const response = await post(app, "关联失败");
+  expect(response.status).toBe(503);
+  const executionId = z.uuid().parse(response.headers.get("X-Execution-Id"));
+  const saved = await app.request(`/executions/${executionId}`);
+  const responseText = await response.text();
+  expect(responseText).not.toContain("private persistence detail");
+  expect(await saved.json()).toMatchObject({
+    executionId,
+    status: "failed",
+    failureCode: "persistence_failure",
+    output: null,
+    completedAt: null,
+    failedAt: expect.any(String),
+  });
 });

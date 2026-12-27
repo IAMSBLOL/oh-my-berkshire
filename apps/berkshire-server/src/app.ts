@@ -124,15 +124,30 @@ export function createBerkshireServerApp({ runtime, store }: BerkshireServerDepe
       const result = await session.execute({ text: parsed.data.text });
       output = result.output;
     } catch (error) {
-      if (error instanceof StoreError) throw error;
+      if (error instanceof StoreError) {
+        context.header("X-Execution-Id", id);
+        try {
+          await store.finish(id, { status: "failed", failureCode: "persistence_failure" });
+        } catch (finishError) {
+          if (finishError instanceof StoreError) throw finishError;
+          throw new StoreError(finishError);
+        }
+        throw error;
+      }
       const failureCode = error instanceof RuntimeError ? error.code : "unexpected";
+      context.header("X-Execution-Id", id);
       await store.finish(id, { status: "failed", failureCode });
       const failure = runtimeFailures[failureCode];
-      context.header("X-Execution-Id", id);
       return context.json({ error: failure.error }, failure.status);
     }
 
-    const record = await store.finish(id, { status: "completed", output });
+    let record: ExecutionRecord;
+    try {
+      record = await store.finish(id, { status: "completed", output });
+    } catch (error) {
+      context.header("X-Execution-Id", id);
+      throw error;
+    }
     return context.json(executionResponse(record));
   });
 

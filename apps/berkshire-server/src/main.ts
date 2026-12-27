@@ -1,37 +1,39 @@
 import { createRuntime } from "dsh-runtime";
 import { parseServerConfig } from "./config.ts";
-import { startBerkshireServer } from "./server.ts";
+import {
+  BerkshireServerShutdownError,
+  closeBerkshireServer,
+  startBerkshireServer,
+} from "./server.ts";
 import { PrismaExecutionStore } from "./store.ts";
 
 async function main(): Promise<void> {
   const config = parseServerConfig(process.env);
   const runtime = createRuntime(config.runtime);
   const store = new PrismaExecutionStore(config.databaseUrl);
+  let server: ReturnType<typeof startBerkshireServer> | undefined;
 
   try {
-    const server = startBerkshireServer({ runtime, store, config });
+    server = startBerkshireServer({ runtime, store, config });
     await new Promise<void>((resolve) => {
       process.once("SIGINT", resolve);
       process.once("SIGTERM", resolve);
     });
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => {
-        if (error !== undefined) {
-          reject(error);
-          return;
-        }
-        resolve();
-      });
-    });
   } finally {
-    await Promise.all([runtime.close(), store.close()]);
+    await closeBerkshireServer(server, { runtime, store });
   }
 }
 
 try {
   await main();
-} catch {
+} catch (error) {
   // no-excuse-ok: catch
-  process.stderr.write("Berkshire Server stopped after a startup or shutdown error.\n");
+  if (error instanceof BerkshireServerShutdownError) {
+    process.stderr.write(
+      `Berkshire Server ${error.code} for: ${error.failedResources.join(", ")}.\n`,
+    );
+  } else {
+    process.stderr.write("Berkshire Server stopped after a startup or shutdown error.\n");
+  }
   process.exitCode = 1;
 }
