@@ -26,6 +26,12 @@ pnpm build
 pnpm --filter dsh-runtime smoke
 ```
 
+Server 真实联调冒烟测试使用同一份 `.env`，在临时 SQLite 数据库上启动 HTTP Server，执行真实 Harness 请求，检查 Session 关联、执行事件、持久化查询和关闭流程，不修改开发数据库：
+
+```bash
+pnpm --filter berkshire-server smoke
+```
+
 Server 使用 Prisma 和 SQLite 保存业务 Session 与执行结果。首次 POST /executions 接收 {"text":"要执行的内容"} 并创建 Session，返回 executionId、sessionId、runtimeSessionId、状态、最终 output 和执行时间。后续请求可附带同一 sessionId 继续对话。GET /executions/:id 可查询已保存的执行状态和结果，包括服务重启后仍可读取的记录。Runtime 失败会记录失败类别，并通过 X-Execution-Id 响应头提供失败记录的查询标识，不保存 Runtime 原始错误详情。
 
 无效请求返回 HTTP 400。未知 Session 或执行返回 HTTP 404。Runtime 初始化失败及已关闭 Runtime 返回 HTTP 503，执行失败返回 HTTP 502，执行超时返回 HTTP 504。持久化故障返回通用 HTTP 503 响应，不包含数据库错误详情。Server 运行端口由经 Zod 校验的 PORT 配置控制，默认值为 3000。DATABASE_URL 使用根目录 .env 配置，默认值为 file:./apps/berkshire-server/berkshire.db。启动时会应用 Prisma 迁移。SQLite 数据库文件和生成的 Prisma Client 均不纳入版本控制。

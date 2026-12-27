@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createRuntimeSessionId,
   RuntimeError,
+  type RuntimeEvent,
   type Runtime,
   type RuntimeInput,
   type RuntimeResult,
@@ -65,15 +66,19 @@ class FakeRuntime implements Runtime {
   private createFakeSession(id: RuntimeSessionId): RuntimeSession {
     return {
       id,
-      execute: async (input: RuntimeInput): Promise<RuntimeResult> => {
+      execute: async (input: RuntimeInput, options): Promise<RuntimeResult> => {
         if (this.failure?.point === "execute") {
           throw this.failure.error;
         }
 
-        return {
+        const result = {
           sessionId: id,
           output: "received: " + input.text,
         };
+        options?.onEvent?.({ type: "started", sessionId: id });
+        options?.onEvent?.({ type: "output", sessionId: id, text: result.output });
+        options?.onEvent?.({ type: "completed", sessionId: id, result });
+        return result;
       },
     };
   }
@@ -95,6 +100,25 @@ describe("Berkshire Server HTTP 执行接口", () => {
       runtimeSessionId: "runtime-session-1",
       output: "received: 请整理这段记录",
     });
+  });
+
+  it("把 Runtime 执行事件交给 Server 事件处理器", async () => {
+    const events: RuntimeEvent[] = [];
+    const app = createBerkshireServerApp({
+      runtime: new FakeRuntime(),
+      store,
+      onRuntimeEvent: (event) => events.push(event),
+    });
+
+    const response = await app.request("/executions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "观察事件" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(events.map((event) => event.type)).toEqual(["started", "output", "completed"]);
+    expect(events[0]).toMatchObject({ sessionId: { value: "runtime-session-1" } });
   });
 
   it.each([

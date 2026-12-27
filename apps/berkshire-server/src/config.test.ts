@@ -46,6 +46,17 @@ describe("Server 运行配置", () => {
     expect(config.runtime.patchFiles[0]).toMatch(/apps[\\/]dsh-runtime[\\/]patches/);
   });
 
+  it("支持以 Runtime 包目录为基准的 patch 路径", () => {
+    const config = parseServerConfig({
+      ...validEnvironment,
+      BERKSHIRE_DSH_PATCH_FILE: "patches/openai-compatible.patch.yml",
+    });
+
+    expect(config.runtime.patchFiles[0]).toMatch(
+      /apps[\\/]dsh-runtime[\\/]patches[\\/]openai-compatible\.patch\.yml$/,
+    );
+  });
+
   it.each(["", "invalid", "-1", "65536"])("拒绝无效 PORT %s", (port) => {
     expect(() => parseServerConfig({ ...validEnvironment, PORT: port })).toThrow();
   });

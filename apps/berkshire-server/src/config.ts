@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { z } from "zod";
-import { resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -40,9 +41,18 @@ export interface ServerConfig {
   };
 }
 
+function resolvePatchFile(value: string | undefined): string {
+  if (value === undefined || isAbsolute(value)) {
+    return value === undefined ? defaultPatchFile : value;
+  }
+
+  const repositoryRelative = resolve(repositoryRoot, value);
+  if (existsSync(repositoryRelative)) return repositoryRelative;
+  return resolve(repositoryRoot, "apps/dsh-runtime", value);
+}
+
 export function parseServerConfig(input: unknown): ServerConfig {
   const parsed = serverConfigSchema.parse(input);
-  const patchFile = parsed.BERKSHIRE_DSH_PATCH_FILE;
   return {
     port: parsed.PORT,
     databaseUrl: parsed.DATABASE_URL,
@@ -50,7 +60,7 @@ export function parseServerConfig(input: unknown): ServerConfig {
       model: parsed.OPENAI_MODEL,
       provider: "berkshire-openai",
       apiKeyEnv: "OPENAI_API_KEY",
-      patchFiles: [patchFile === undefined ? defaultPatchFile : resolve(repositoryRoot, patchFile)],
+      patchFiles: [resolvePatchFile(parsed.BERKSHIRE_DSH_PATCH_FILE)],
     },
   };
 }

@@ -9,6 +9,7 @@
     "db:migrate": "prisma migrate deploy --config prisma.config.ts",
     "db:migrate:dev": "prisma migrate dev --config prisma.config.ts",
     "build": "prisma generate && tsc -b",
+    "smoke": "pnpm run build && node --env-file-if-exists=../../.env dist/server-smoke.js",
     "start": "pnpm run db:migrate && pnpm run build && node --env-file-if-exists=../../.env dist/main.js",
     "typecheck": "prisma generate && tsc -b",
     "test": "prisma generate && tsc -b && vitest run"

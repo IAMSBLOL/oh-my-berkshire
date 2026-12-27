@@ -1,5 +1,10 @@
 import { Hono } from "hono";
-import { RuntimeError, type Runtime, type RuntimeErrorCode } from "dsh-runtime";
+import {
+  RuntimeError,
+  type Runtime,
+  type RuntimeErrorCode,
+  type RuntimeEventHandler,
+} from "dsh-runtime";
 import { z } from "zod";
 import {
   executionIdSchema,
@@ -53,6 +58,7 @@ const missingExecution = {
 export interface BerkshireServerDependencies {
   readonly runtime: Runtime;
   readonly store: ExecutionStore;
+  readonly onRuntimeEvent?: RuntimeEventHandler;
 }
 
 function executionResponse(row: ExecutionRecord) {
@@ -69,7 +75,11 @@ function executionResponse(row: ExecutionRecord) {
   };
 }
 
-export function createBerkshireServerApp({ runtime, store }: BerkshireServerDependencies): Hono {
+export function createBerkshireServerApp({
+  runtime,
+  store,
+  onRuntimeEvent,
+}: BerkshireServerDependencies): Hono {
   const app = new Hono();
 
   app.onError((error, context) => {
@@ -121,7 +131,7 @@ export function createBerkshireServerApp({ runtime, store }: BerkshireServerDepe
           ? await runtime.createSession()
           : await runtime.resumeSession(runtimeSessionId);
       if (runtimeSessionId === null) await store.associate(id, session.id);
-      const result = await session.execute({ text: parsed.data.text });
+      const result = await session.execute({ text: parsed.data.text }, { onEvent: onRuntimeEvent });
       output = result.output;
     } catch (error) {
       if (error instanceof StoreError) {
