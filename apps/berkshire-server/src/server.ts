@@ -1,15 +1,13 @@
 import { serve } from "@hono/node-server";
-import type { Runtime } from "dsh-runtime";
-import { createBerkshireServerApp } from "./app.ts";
+import { createBerkshireServerApp, type BerkshireServerDependencies } from "./app.ts";
 import type { ServerConfig } from "./config.ts";
 
-export interface StartBerkshireServerOptions {
-  readonly runtime: Runtime;
+export interface StartBerkshireServerOptions extends BerkshireServerDependencies {
   readonly config: ServerConfig;
 }
 
 export function startBerkshireServer(options: StartBerkshireServerOptions) {
-  const app = createBerkshireServerApp({ runtime: options.runtime });
+  const app = createBerkshireServerApp(options);
 
   return serve({
     fetch: app.fetch,

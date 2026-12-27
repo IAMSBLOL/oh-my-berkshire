@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseServerConfig } from "./config.ts";
 
@@ -12,6 +13,7 @@ describe("Server 运行配置", () => {
   it("没有显式端口时使用默认端口", () => {
     expect(parseServerConfig(validEnvironment)).toMatchObject({
       port: 3000,
+      databaseUrl: expect.stringMatching(/\/apps\/berkshire-server\/berkshire\.db$/),
       runtime: {
         model: "test-model",
         provider: "berkshire-openai",
@@ -19,6 +21,19 @@ describe("Server 运行配置", () => {
       },
     });
   });
+
+  it("将 SQLite 相对文件名解析到仓库根目录", () => {
+    const config = parseServerConfig({ ...validEnvironment, DATABASE_URL: "file:./test.db" });
+    const path = fileURLToPath(new URL("../../../test.db", import.meta.url));
+    expect(config.databaseUrl).toBe("file:" + path.replaceAll("\\", "/"));
+  });
+
+  it.each(["", "file:", "file:   ", "file::memory:", "https://example.com"])(
+    "拒绝无法持久化到本地文件的 DATABASE_URL %s",
+    (databaseUrl) => {
+      expect(() => parseServerConfig({ ...validEnvironment, DATABASE_URL: databaseUrl })).toThrow();
+    },
+  );
 
   it("解析端口并将相对 patch 路径解析到仓库根目录", () => {
     const config = parseServerConfig({

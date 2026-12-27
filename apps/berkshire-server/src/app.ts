@@ -1,70 +1,93 @@
-import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
-import { RuntimeError, type Runtime, type RuntimeErrorCode, type RuntimeResult } from "dsh-runtime";
+import { RuntimeError, type Runtime, type RuntimeErrorCode } from "dsh-runtime";
 import { z } from "zod";
+import {
+  executionIdSchema,
+  sessionIdSchema,
+  type ExecutionRecord,
+  type ExecutionStore,
+  StoreError,
+} from "./store.ts";
 
 const executionRequestSchema = z.strictObject({
   text: z.string().refine((text) => text.trim().length > 0),
+  sessionId: sessionIdSchema.optional(),
 });
 
 const invalidRequestResponse = {
-  error: {
-    code: "invalid_request",
-    message: "Request body must include non-empty text.",
-  },
+  error: { code: "invalid_request", message: "Request body must include non-empty text." },
+};
+
+const unavailable = {
+  status: 503,
+  error: { code: "runtime_unavailable", message: "Agent runtime is unavailable." },
+} as const;
+const executionFailure = {
+  status: 502,
+  error: { code: "runtime_failure", message: "Agent execution failed." },
 } as const;
 
-interface RuntimeFailureResponse {
-  readonly status: 502 | 503 | 504;
-  readonly code: string;
-  readonly message: string;
-}
-
-const runtimeFailureResponses = {
-  initialization: {
-    status: 503,
-    code: "runtime_unavailable",
-    message: "Agent runtime is unavailable.",
-  },
-  execution: {
-    status: 502,
-    code: "runtime_failure",
-    message: "Agent execution failed.",
-  },
+const runtimeFailures = {
+  initialization: unavailable,
+  execution: executionFailure,
   timeout: {
     status: 504,
-    code: "execution_timeout",
-    message: "Agent execution timed out.",
+    error: { code: "execution_timeout", message: "Agent execution timed out." },
   },
-  protocol: {
-    status: 502,
-    code: "runtime_failure",
-    message: "Agent execution failed.",
-  },
-  transport: {
-    status: 502,
-    code: "runtime_failure",
-    message: "Agent execution failed.",
-  },
-  closed: {
-    status: 503,
-    code: "runtime_unavailable",
-    message: "Agent runtime is unavailable.",
-  },
-} satisfies Record<RuntimeErrorCode, RuntimeFailureResponse>;
+  protocol: executionFailure,
+  transport: executionFailure,
+  closed: unavailable,
+  unexpected: executionFailure,
+} as const satisfies Record<
+  RuntimeErrorCode | "unexpected",
+  {
+    status: 502 | 503 | 504;
+    error: { code: string; message: string };
+  }
+>;
 
-const unexpectedRuntimeFailureResponse: RuntimeFailureResponse = {
-  status: 502,
-  code: "runtime_failure",
-  message: "Agent execution failed.",
+const missingExecution = {
+  error: { code: "execution_not_found", message: "Execution was not found." },
 };
 
 export interface BerkshireServerDependencies {
   readonly runtime: Runtime;
+  readonly store: ExecutionStore;
 }
 
-export function createBerkshireServerApp(dependencies: BerkshireServerDependencies): Hono {
+function executionResponse(row: ExecutionRecord) {
+  return {
+    executionId: row.id,
+    sessionId: row.sessionId,
+    runtimeSessionId: row.session?.runtimeSessionId ?? null,
+    status: row.status,
+    output: row.output,
+    failureCode: row.failureCode,
+    startedAt: row.startedAt.toISOString(),
+    completedAt: row.completedAt?.toISOString() ?? null,
+    failedAt: row.failedAt?.toISOString() ?? null,
+  };
+}
+
+export function createBerkshireServerApp({ runtime, store }: BerkshireServerDependencies): Hono {
   const app = new Hono();
+
+  app.onError((error, context) => {
+    if (error instanceof StoreError) {
+      return context.json(
+        {
+          error: { code: "persistence_failure", message: "Execution storage is unavailable." },
+        },
+        503,
+      );
+    }
+    return context.json(
+      {
+        error: { code: "internal_error", message: "The server could not complete the request." },
+      },
+      500,
+    );
+  });
 
   app.post("/executions", async (context) => {
     let body: unknown;
@@ -74,40 +97,51 @@ export function createBerkshireServerApp(dependencies: BerkshireServerDependenci
       if (error instanceof SyntaxError || error instanceof TypeError) {
         return context.json(invalidRequestResponse, 400);
       }
-
       throw error;
     }
 
     const parsed = executionRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return context.json(invalidRequestResponse, 400);
-    }
+    if (!parsed.success) return context.json(invalidRequestResponse, 400);
 
-    let result: RuntimeResult;
-    try {
-      const session = await dependencies.runtime.createSession();
-      result = await session.execute(parsed.data);
-    } catch (error) {
-      const failure =
-        error instanceof RuntimeError
-          ? runtimeFailureResponses[error.code]
-          : unexpectedRuntimeFailureResponse;
+    const execution = await store.start(parsed.data.sessionId);
+    if (execution === null) {
       return context.json(
         {
-          error: {
-            code: failure.code,
-            message: failure.message,
-          },
+          error: { code: "session_not_found", message: "Session was not found." },
         },
-        failure.status,
+        404,
       );
     }
 
-    return context.json({
-      executionId: randomUUID(),
-      runtimeSessionId: result.sessionId.value,
-      output: result.output,
-    });
+    const { id, runtimeSessionId } = execution;
+    let output: string;
+    try {
+      const session =
+        runtimeSessionId === null
+          ? await runtime.createSession()
+          : await runtime.resumeSession(runtimeSessionId);
+      if (runtimeSessionId === null) await store.associate(id, session.id);
+      const result = await session.execute({ text: parsed.data.text });
+      output = result.output;
+    } catch (error) {
+      if (error instanceof StoreError) throw error;
+      const failureCode = error instanceof RuntimeError ? error.code : "unexpected";
+      await store.finish(id, { status: "failed", failureCode });
+      const failure = runtimeFailures[failureCode];
+      context.header("X-Execution-Id", id);
+      return context.json({ error: failure.error }, failure.status);
+    }
+
+    const record = await store.finish(id, { status: "completed", output });
+    return context.json(executionResponse(record));
+  });
+
+  app.get("/executions/:id", async (context) => {
+    const id = executionIdSchema.safeParse(context.req.param("id"));
+    if (!id.success) return context.json(missingExecution, 404);
+    const record = await store.find(id.data);
+    if (record === null) return context.json(missingExecution, 404);
+    return context.json(executionResponse(record));
   });
 
   return app;

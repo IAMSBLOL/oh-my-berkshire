@@ -1,13 +1,15 @@
 import { createRuntime } from "dsh-runtime";
 import { parseServerConfig } from "./config.ts";
 import { startBerkshireServer } from "./server.ts";
+import { PrismaExecutionStore } from "./store.ts";
 
 async function main(): Promise<void> {
   const config = parseServerConfig(process.env);
   const runtime = createRuntime(config.runtime);
+  const store = new PrismaExecutionStore(config.databaseUrl);
 
   try {
-    const server = startBerkshireServer({ runtime, config });
+    const server = startBerkshireServer({ runtime, store, config });
     await new Promise<void>((resolve) => {
       process.once("SIGINT", resolve);
       process.once("SIGTERM", resolve);
@@ -22,17 +24,14 @@ async function main(): Promise<void> {
       });
     });
   } finally {
-    await runtime.close();
+    await Promise.all([runtime.close(), store.close()]);
   }
 }
 
 try {
   await main();
-} catch (error) {
+} catch {
   // no-excuse-ok: catch
   process.stderr.write("Berkshire Server stopped after a startup or shutdown error.\n");
-  if (error instanceof Error) {
-    process.stderr.write(`${error.name}: ${error.message}\n`);
-  }
   process.exitCode = 1;
 }

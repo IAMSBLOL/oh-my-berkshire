@@ -27,6 +27,7 @@ out/
 .sass-cache/
 storybook-static/
 *.tsbuildinfo
+apps/berkshire-server/src/generated/prisma/
 
 # =========================
 # 测试 / 覆盖率
@@ -53,6 +54,10 @@ pids/
 *.pid
 *.pid.lock
 *.seed
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
 
 # =========================
 # 环境变量

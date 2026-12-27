@@ -4,15 +4,25 @@
   "description": "Berkshire HTTP server",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "start": "pnpm run build && node --env-file-if-exists=../../.env dist/main.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsc -p tsconfig.json && vitest run"
+    "postinstall": "prisma generate --config prisma.config.ts",
+    "prisma:generate": "prisma generate --config prisma.config.ts",
+    "db:migrate": "prisma migrate deploy --config prisma.config.ts",
+    "db:migrate:dev": "prisma migrate dev --config prisma.config.ts",
+    "build": "prisma generate && tsc -b",
+    "start": "pnpm run db:migrate && pnpm run build && node --env-file-if-exists=../../.env dist/main.js",
+    "typecheck": "prisma generate && tsc -b",
+    "test": "prisma generate && tsc -b && vitest run"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "dsh-runtime": "workspace:*",
     "hono": "^5.0.5",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "prisma": "^7.10.1"
   }
 }

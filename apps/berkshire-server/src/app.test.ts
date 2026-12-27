@@ -9,6 +9,31 @@ import {
   type RuntimeSessionId,
 } from "dsh-runtime";
 import { createBerkshireServerApp } from "./app.ts";
+import { executionIdSchema, type ExecutionStore } from "./store.ts";
+
+const store: ExecutionStore = {
+  async start() {
+    return { id: executionIdSchema.parse(crypto.randomUUID()), runtimeSessionId: null };
+  },
+  async associate() {},
+  async finish(id, outcome) {
+    const now = new Date();
+    return {
+      id,
+      sessionId: crypto.randomUUID(),
+      session: { runtimeSessionId: "runtime-session-1" },
+      startedAt: now,
+      output: null,
+      failureCode: null,
+      completedAt: outcome.status === "completed" ? now : null,
+      failedAt: outcome.status === "failed" ? now : null,
+      ...outcome,
+    };
+  },
+  async find() {
+    return null;
+  },
+};
 
 interface Failure {
   readonly point: "createSession" | "execute";
@@ -55,7 +80,7 @@ class FakeRuntime implements Runtime {
 
 describe("Berkshire Server HTTP 执行接口", () => {
   it("执行请求并返回业务执行标识、Runtime Session 标识和结果", async () => {
-    const app = createBerkshireServerApp({ runtime: new FakeRuntime() });
+    const app = createBerkshireServerApp({ runtime: new FakeRuntime(), store });
     const response = await app.request("/executions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -81,7 +106,7 @@ describe("Berkshire Server HTTP 执行接口", () => {
       point: "createSession",
       error: new RuntimeError("initialization", "Runtime must not be called for invalid input"),
     });
-    const app = createBerkshireServerApp({ runtime });
+    const app = createBerkshireServerApp({ runtime, store });
     const response = await app.request("/executions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -142,6 +167,7 @@ describe("Berkshire Server HTTP 执行接口", () => {
     },
   ] as const)("maps Runtime $code failures without exposing internal messages", async (failure) => {
     const app = createBerkshireServerApp({
+      store,
       runtime: new FakeRuntime({
         point: failure.point,
         error: new RuntimeError(failure.code, "sensitive internal detail"),
@@ -164,6 +190,7 @@ describe("Berkshire Server HTTP 执行接口", () => {
 
   it("maps an unexpected Runtime exception to a generic response", async () => {
     const app = createBerkshireServerApp({
+      store,
       runtime: new FakeRuntime({
         point: "execute",
         error: new Error("sensitive unexpected detail"),
