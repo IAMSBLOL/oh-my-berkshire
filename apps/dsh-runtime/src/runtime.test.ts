@@ -60,6 +60,52 @@ class FakeHarness implements RuntimeHarness {
   }
 }
 
+class DelayedExecutionHarness implements RuntimeHarness {
+  closeCalls = 0;
+  private resolveExecution: (() => void) | undefined;
+  private resolveCloseStarted: (() => void) | undefined;
+  private resolveCloseFinished: (() => void) | undefined;
+  readonly closeStarted = new Promise<void>((resolve) => {
+    this.resolveCloseStarted = resolve;
+  });
+  readonly closeFinished = new Promise<void>((resolve) => {
+    this.resolveCloseFinished = resolve;
+  });
+
+  async createSession(): Promise<RuntimeHarnessSession> {
+    return this.makeSession();
+  }
+
+  async resumeSession(id: RuntimeSessionId): Promise<RuntimeHarnessSession> {
+    if (id.value !== "delayed-session") {
+      throw new Error("Unknown session");
+    }
+    return this.makeSession();
+  }
+
+  async close(): Promise<void> {
+    this.closeCalls += 1;
+    this.resolveCloseStarted?.();
+    this.resolveCloseFinished?.();
+  }
+
+  releaseExecution(): void {
+    this.resolveExecution?.();
+  }
+
+  private makeSession(): RuntimeHarnessSession {
+    return {
+      id: createRuntimeSessionId("delayed-session"),
+      execute: async () => {
+        await new Promise<void>((resolve) => {
+          this.resolveExecution = resolve;
+        });
+        return { output: "finished" };
+      },
+    };
+  }
+}
+
 function makeRuntime(harness: FakeHarness): ReturnType<typeof createRuntime> {
   return createRuntime({ model: "fake-model" }, harness);
 }
@@ -145,5 +191,43 @@ describe("Runtime 执行骨架", () => {
     expect(repeatedCloseFinished).toBe(true);
     await expect(runtime.createSession()).rejects.toMatchObject({ code: "closed" });
     await expect(session.execute({ text: "关闭后" })).rejects.toMatchObject({ code: "closed" });
+  });
+
+  it("关闭期间等待已开始的输入执行结束", async () => {
+    const harness = new DelayedExecutionHarness();
+    const runtime = createRuntime({ model: "fake-model" }, harness);
+    const session = await runtime.createSession();
+    let resolveExecutionStarted: (() => void) | undefined;
+    const executionStarted = new Promise<void>((resolve) => {
+      resolveExecutionStarted = resolve;
+    });
+    let closeFinished = false;
+    let closing: Promise<void> | undefined;
+    const execution = session.execute(
+      { text: "继续完成" },
+      {
+        onEvent: (event) => {
+          if (event.type === "started") {
+            closing = runtime.close().then(() => {
+              closeFinished = true;
+            });
+            resolveExecutionStarted?.();
+          }
+        },
+      },
+    );
+    await executionStarted;
+    if (closing === undefined) {
+      throw new Error("Runtime close did not start from the execution event");
+    }
+    await harness.closeFinished;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(closeFinished).toBe(false);
+    harness.releaseExecution();
+    await expect(execution).resolves.toMatchObject({ output: "finished" });
+    await closing;
+    expect(harness.closeCalls).toBe(1);
+    expect(closeFinished).toBe(true);
   });
 });

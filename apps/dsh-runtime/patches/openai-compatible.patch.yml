@@ -1,0 +1,11 @@
+- insert:
+    - id: berkshire-openai-provider
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: berkshire-openai
+        displayName: Berkshire OpenAI-compatible provider
+        apiKeyEnv: OPENAI_API_KEY
+        api: !!js process.env.OPENAI_API_PROTOCOL ?? 'openai-completions'
+        baseURL: !!js process.env.OPENAI_BASE_URL
+        models:
+          - id: !!js process.env.OPENAI_MODEL

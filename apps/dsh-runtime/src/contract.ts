@@ -30,9 +30,16 @@ export function createRuntimeSessionId(value: string): RuntimeSessionId {
 
 export interface RuntimeConfig {
   readonly model: string;
+  readonly provider?: string;
+  readonly apiKeyEnv?: string;
+  readonly patchFiles?: readonly string[];
+  readonly profile?: string;
+  readonly dshHome?: string;
   readonly harnessCommand?: string;
   readonly workingDirectory?: string;
   readonly executionTimeoutMs?: number;
+  readonly initializationTimeoutMs?: number;
+  readonly shutdownTimeoutMs?: number;
 }
 
 export interface RuntimeInput {

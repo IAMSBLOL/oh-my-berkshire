@@ -18,4 +18,10 @@ pnpm test
 pnpm build
 ```
 
-当前 Runtime 的公开入口是 `dsh-runtime` 包入口。调用方可以使用 `createRuntime`、`Runtime`、`RuntimeSession`、`RuntimeSessionId` 和 `RuntimeHarness`，Server 测试替身也可以只依赖同一入口完成替换。Harness seam 只暴露 Runtime 自有类型，不泄漏 DeepSeek SDK 类型。
+当前 Runtime 的公开入口是 `dsh-runtime` 包入口。调用方可以使用 `createRuntime`、`Runtime`、`RuntimeSession`、`RuntimeSessionId` 和 `RuntimeHarness`。未注入测试替身时，`createRuntime` 使用 DeepSeek Harness SDK，关闭时回收 SDK 管理的子进程。Provider patch 由 `RuntimeConfig.patchFiles` 选择，仓库内的 patch 文件可以按 Provider 和环境分别维护。patch 中只保存凭据环境变量名，实际密钥由父进程环境传给 Harness 子进程。Harness seam 只暴露 Runtime 自有类型，不泄漏 DeepSeek SDK 类型。
+
+真实 Runtime 冒烟测试使用根目录 `.env` 中的 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_API_PROTOCOL` 和可选的 `BERKSHIRE_DSH_PATCH_FILE`，在不启动 Server 的情况下执行。未设置 patch 路径时使用 `apps/dsh-runtime/patches/openai-compatible.patch.yml`：
+
+```bash
+pnpm --filter dsh-runtime smoke
+```

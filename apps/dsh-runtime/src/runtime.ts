@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { createSdkRuntimeHarness } from "./sdk-harness.js";
 import {
   RuntimeError,
   type Runtime,
@@ -12,7 +13,10 @@ import {
   type RuntimeSessionId,
 } from "./contract.js";
 
-function toRuntimeError(code: "execution" | "initialization", error: unknown): RuntimeError {
+function toRuntimeError(
+  code: "execution" | "initialization" | "transport",
+  error: unknown,
+): RuntimeError {
   if (error instanceof RuntimeError) {
     return error;
   }
@@ -23,15 +27,25 @@ function toRuntimeError(code: "execution" | "initialization", error: unknown): R
 
 const runtimeConfigSchema = z.strictObject({
   model: z.string().refine((model) => model.trim().length > 0),
+  provider: z.string().min(1).optional(),
+  apiKeyEnv: z
+    .string()
+    .regex(/^[A-Za-z_][A-Za-z\d_]*$/)
+    .optional(),
+  patchFiles: z.array(z.string().min(1)).min(1).optional(),
+  profile: z.string().min(1).optional(),
+  dshHome: z.string().min(1).optional(),
   harnessCommand: z.string().optional(),
   workingDirectory: z.string().optional(),
-  executionTimeoutMs: z.number().positive().optional(),
+  executionTimeoutMs: z.number().int().positive().optional(),
+  initializationTimeoutMs: z.number().int().positive().optional(),
+  shutdownTimeoutMs: z.number().int().positive().optional(),
 });
 const runtimeInputSchema = z.strictObject({ text: z.string() });
 
-function validateConfig(config: RuntimeConfig): void {
+function parseRuntimeConfig(config: RuntimeConfig): RuntimeConfig {
   try {
-    runtimeConfigSchema.parse(config);
+    return runtimeConfigSchema.parse(config);
   } catch (error) {
     if (error instanceof z.ZodError) {
       throw new RuntimeError("initialization", "Runtime config is invalid", { cause: error });
@@ -59,59 +73,58 @@ class RuntimeSessionImplementation implements RuntimeSession {
   constructor(
     id: RuntimeSessionId,
     private readonly harnessSession: RuntimeHarnessSession,
-    private readonly isRuntimeOpen: () => boolean,
+    private readonly runtime: RuntimeImplementation,
   ) {
     this.id = id;
   }
 
   async execute(input: RuntimeInput, options?: RuntimeExecutionOptions): Promise<RuntimeResult> {
-    if (!this.isRuntimeOpen()) {
-      throw new RuntimeError("closed", "Runtime is closed");
-    }
-
-    const parsedInput = parseRuntimeInput(input);
     const emit = options?.onEvent;
-    emit?.({ type: "started", sessionId: this.id });
+    return this.runtime.runSessionOperation(async () => {
+      const parsedInput = parseRuntimeInput(input);
+      emit?.({ type: "started", sessionId: this.id });
 
-    try {
-      const harnessResult = await this.harnessSession.execute(parsedInput, {
-        onEvent: (event) => {
-          emit?.({ type: event.type, sessionId: this.id, text: event.text });
-        },
-      });
-      const result: RuntimeResult = {
-        sessionId: this.id,
-        output: harnessResult.output,
-      };
-      emit?.({ type: "completed", sessionId: this.id, result });
-      return result;
-    } catch (error) {
-      const runtimeError = toRuntimeError("execution", error);
-      emit?.({ type: "failed", sessionId: this.id, error: runtimeError });
-      throw runtimeError;
-    }
+      try {
+        const harnessResult = await this.harnessSession.execute(parsedInput, {
+          onEvent: (event) => {
+            emit?.({ type: event.type, sessionId: this.id, text: event.text });
+          },
+        });
+        const result: RuntimeResult = {
+          sessionId: this.id,
+          output: harnessResult.output,
+        };
+        emit?.({ type: "completed", sessionId: this.id, result });
+        return result;
+      } catch (error) {
+        const runtimeError = toRuntimeError("execution", error);
+        emit?.({ type: "failed", sessionId: this.id, error: runtimeError });
+        throw runtimeError;
+      }
+    });
   }
 }
 
 class RuntimeImplementation implements Runtime {
   private open = true;
   private closePromise: Promise<void> | undefined;
+  private readonly activeOperations = new Set<Promise<unknown>>();
 
   constructor(private readonly harness: RuntimeHarness) {}
 
   async createSession(): Promise<RuntimeSession> {
-    this.ensureOpen();
     try {
-      return this.wrapSession(await this.harness.createSession());
+      const harnessSession = await this.runSessionOperation(() => this.harness.createSession());
+      return this.wrapSession(harnessSession);
     } catch (error) {
       throw toRuntimeError("initialization", error);
     }
   }
 
   async resumeSession(id: RuntimeSessionId): Promise<RuntimeSession> {
-    this.ensureOpen();
     try {
-      return this.wrapSession(await this.harness.resumeSession(id));
+      const harnessSession = await this.runSessionOperation(() => this.harness.resumeSession(id));
+      return this.wrapSession(harnessSession);
     } catch (error) {
       throw toRuntimeError("initialization", error);
     }
@@ -123,7 +136,14 @@ class RuntimeImplementation implements Runtime {
     }
 
     this.open = false;
-    this.closePromise = Promise.resolve().then(() => this.harness.close());
+    const closeOperation = Promise.resolve().then(() => this.harness.close());
+    this.closePromise = Promise.allSettled([closeOperation, ...this.activeOperations]).then(
+      ([closeResult]) => {
+        if (closeResult?.status === "rejected") {
+          throw toRuntimeError("transport", closeResult.reason);
+        }
+      },
+    );
     return this.closePromise;
   }
 
@@ -134,11 +154,31 @@ class RuntimeImplementation implements Runtime {
   }
 
   private wrapSession(harnessSession: RuntimeHarnessSession): RuntimeSession {
-    return new RuntimeSessionImplementation(harnessSession.id, harnessSession, () => this.open);
+    return new RuntimeSessionImplementation(harnessSession.id, harnessSession, this);
+  }
+
+  runSessionOperation<T>(operation: () => Promise<T>): Promise<T> {
+    this.ensureOpen();
+    const pending = Promise.resolve().then(() => {
+      this.ensureOpen();
+      return operation();
+    });
+    const tracked = pending.then(
+      (value) => {
+        this.activeOperations.delete(tracked);
+        return value;
+      },
+      (error: unknown) => {
+        this.activeOperations.delete(tracked);
+        throw error;
+      },
+    );
+    this.activeOperations.add(tracked);
+    return tracked;
   }
 }
 
-export function createRuntime(config: RuntimeConfig, harness: RuntimeHarness): Runtime {
-  validateConfig(config);
-  return new RuntimeImplementation(harness);
+export function createRuntime(config: RuntimeConfig, harness?: RuntimeHarness): Runtime {
+  const parsedConfig = parseRuntimeConfig(config);
+  return new RuntimeImplementation(harness ?? createSdkRuntimeHarness(parsedConfig));
 }

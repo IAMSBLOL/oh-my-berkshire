@@ -16,7 +16,7 @@ Blocked by: None
 
 ## 验收标准
 
-- [x] 仓库声明 Node.js 26+ 和 pnpm 版本，提供适用于 nvm 的版本提示。锁文件已更新，并用 pnpm 10.12.4 执行 `pnpm install --frozen-lockfile --offline` 验证一致性。
+- [x] 仓库声明 Node.js 26+ 和 pnpm 版本，提供适用于 nvm 的版本提示。锁文件已更新，并用 pnpm 执行 `pnpm install --frozen-lockfile --offline` 验证一致性。
 - [x] 两个模块使用 TypeScript 严格模式与 ESM。根目录脚本已接入 Oxlint、Oxfmt、类型检查、Vitest 测试与构建，移除占位脚本。
 - [x] Hono 和 Node HTTP 适配器已从 Runtime 移到 Server。Server 已声明对 Runtime 的 workspace 依赖，锁文件与包清单一致。
 - [x] Runtime 通过包入口导出初始化配置、实例、Session 创建与恢复、执行输入、事件、结果、错误及关闭的最小类型。公开声明不引用 SDK、HTTP、数据库或业务类型。
