@@ -8,6 +8,7 @@ const defaultPatchFile = resolve(
   repositoryRoot,
   "apps/dsh-runtime/patches/openai-compatible.patch.yml",
 );
+const defaultDshHome = resolve(repositoryRoot, ".dsh-data");
 
 export const databaseUrlSchema = z
   .string()
@@ -28,6 +29,7 @@ const serverConfigSchema = z.object({
   OPENAI_MODEL: z.string().min(1),
   OPENAI_API_PROTOCOL: z.string().min(1),
   BERKSHIRE_DSH_PATCH_FILE: z.string().min(1).optional(),
+  BERKSHIRE_DSH_HOME: z.string().min(1).optional(),
 });
 
 export interface ServerConfig {
@@ -38,6 +40,7 @@ export interface ServerConfig {
     readonly provider: "berkshire-openai";
     readonly apiKeyEnv: "OPENAI_API_KEY";
     readonly patchFiles: readonly [string];
+    readonly dshHome: string;
   };
 }
 
@@ -61,6 +64,7 @@ export function parseServerConfig(input: unknown): ServerConfig {
       provider: "berkshire-openai",
       apiKeyEnv: "OPENAI_API_KEY",
       patchFiles: [resolvePatchFile(parsed.BERKSHIRE_DSH_PATCH_FILE)],
+      dshHome: resolve(repositoryRoot, parsed.BERKSHIRE_DSH_HOME ?? defaultDshHome),
     },
   };
 }

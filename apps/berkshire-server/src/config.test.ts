@@ -18,8 +18,20 @@ describe("Server 运行配置", () => {
         model: "test-model",
         provider: "berkshire-openai",
         apiKeyEnv: "OPENAI_API_KEY",
+        dshHome: fileURLToPath(new URL("../../../.dsh-data", import.meta.url)),
       },
     });
+  });
+
+  it("allows overriding the Harness home with a repository-relative path", () => {
+    const config = parseServerConfig({
+      ...validEnvironment,
+      BERKSHIRE_DSH_HOME: ".local/harness-data",
+    });
+
+    expect(config.runtime.dshHome).toBe(
+      fileURLToPath(new URL("../../../.local/harness-data", import.meta.url)),
+    );
   });
 
   it("将 SQLite 相对文件名解析到仓库根目录", () => {

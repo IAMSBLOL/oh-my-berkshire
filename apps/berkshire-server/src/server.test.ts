@@ -12,6 +12,7 @@ const config: ServerConfig = {
     provider: "berkshire-openai",
     apiKeyEnv: "OPENAI_API_KEY",
     patchFiles: ["apps/dsh-runtime/patches/openai-compatible.patch.yml"],
+    dshHome: ".dsh-data",
   },
 };
 

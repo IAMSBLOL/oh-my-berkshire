@@ -32,3 +32,4 @@ Blocked by: 03, 06
 - 复核后调整 smoke 断言：不再精确匹配模型回答，只要求成功响应中的结果非空，并同时核对查询结果的 executionId、业务 sessionId、Runtime Session 标识、完成状态和非空结果。非 200 响应会归类为稳定 Runtime 错误类别，关闭后会验证 Runtime 拒绝新 Session。
 - README 已补充 `pnpm --filter berkshire-server smoke` 的使用说明。该命令使用临时数据库，失败输出只包含错误类别、阶段、HTTP 状态和响应字段名。
 - 验证通过：`pnpm lint`、`pnpm typecheck`、`pnpm test`（16 个文件、120 个测试）、`pnpm build`、`pnpm --filter berkshire-server smoke`、`git diff --check`。未提交或推送，遵循用户未要求提交的约定。
+- 2026-12-27 补充 DSH home 配置：Server 默认将 Harness 数据写入仓库根目录 `.dsh-data`，可使用 `BERKSHIRE_DSH_HOME` 设置仓库相对或绝对路径。新增默认路径与仓库相对覆盖路径的配置回归测试，并将运行目录加入 `.gitignore`。验证通过：`pnpm --filter berkshire-server test`（10 个文件、84 个测试）、`pnpm typecheck`、`pnpm lint`、`git diff --check`。
