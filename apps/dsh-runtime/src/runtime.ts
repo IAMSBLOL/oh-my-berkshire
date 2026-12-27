@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { createSdkRuntimeHarness } from "./sdk-harness.js";
+import { createSdkRuntimeHarness } from "./sdk-harness.ts";
 import {
   RuntimeError,
   type Runtime,
@@ -11,7 +11,7 @@ import {
   type RuntimeResult,
   type RuntimeSession,
   type RuntimeSessionId,
-} from "./contract.js";
+} from "./contract.ts";
 
 function toRuntimeError(
   code: "execution" | "initialization" | "transport",
@@ -69,13 +69,17 @@ function parseRuntimeInput(input: RuntimeInput): RuntimeInput {
 
 class RuntimeSessionImplementation implements RuntimeSession {
   readonly id: RuntimeSessionId;
+  private readonly harnessSession: RuntimeHarnessSession;
+  private readonly runtime: RuntimeImplementation;
 
   constructor(
     id: RuntimeSessionId,
-    private readonly harnessSession: RuntimeHarnessSession,
-    private readonly runtime: RuntimeImplementation,
+    harnessSession: RuntimeHarnessSession,
+    runtime: RuntimeImplementation,
   ) {
     this.id = id;
+    this.harnessSession = harnessSession;
+    this.runtime = runtime;
   }
 
   async execute(input: RuntimeInput, options?: RuntimeExecutionOptions): Promise<RuntimeResult> {
@@ -110,7 +114,11 @@ class RuntimeImplementation implements Runtime {
   private closePromise: Promise<void> | undefined;
   private readonly activeOperations = new Set<Promise<unknown>>();
 
-  constructor(private readonly harness: RuntimeHarness) {}
+  private readonly harness: RuntimeHarness;
+
+  constructor(harness: RuntimeHarness) {
+    this.harness = harness;
+  }
 
   async createSession(): Promise<RuntimeSession> {
     try {

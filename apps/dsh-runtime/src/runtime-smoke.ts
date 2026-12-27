@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRuntime, RuntimeError } from "./index.js";
+import { createRuntime, RuntimeError } from "./index.ts";
 
 const smokeEnvironmentSchema = z.object({
   OPENAI_BASE_URL: z.url(),

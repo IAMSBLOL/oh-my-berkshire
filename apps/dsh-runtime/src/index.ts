@@ -1,5 +1,5 @@
-export { createRuntime } from "./runtime.js";
-export { createRuntimeSessionId, RuntimeError } from "./contract.js";
+export { createRuntime } from "./runtime.ts";
+export { createRuntimeSessionId, RuntimeError } from "./contract.ts";
 export type {
   Runtime,
   RuntimeConfig,
@@ -16,4 +16,4 @@ export type {
   RuntimeResult,
   RuntimeSession,
   RuntimeSessionId,
-} from "./contract.js";
+} from "./contract.ts";

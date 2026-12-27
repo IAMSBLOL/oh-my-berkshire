@@ -8,7 +8,7 @@ import {
   type RuntimeHarnessSession,
   type RuntimeInput,
   type RuntimeSessionId,
-} from "./index.js";
+} from "./index.ts";
 
 class FakeHarness implements RuntimeHarness {
   readonly id = createRuntimeSessionId("fake-session-1");

@@ -25,3 +25,13 @@ pnpm build
 ```bash
 pnpm --filter dsh-runtime smoke
 ```
+
+Server 的 POST /executions 接收 {"text":"要执行的内容"}，以 HTTP 200 返回 executionId、runtimeSessionId 和 output。请求无效时返回 HTTP 400；Runtime 初始化失败、执行失败和超时分别映射为 HTTP 503、502 和 504。Server 运行端口由经 Zod 校验的 PORT 配置控制，默认值为 3000。
+
+Server 可以直接从 workspace 启动。启动命令会先构建 Server，并从仓库根目录 `.env` 读取配置。至少需要设置 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL` 和 `OPENAI_API_PROTOCOL`，也可以设置 `PORT` 与 `BERKSHIRE_DSH_PATCH_FILE`：
+
+```bash
+pnpm --filter berkshire-server start
+```
+
+进程收到 SIGINT 或 SIGTERM 后会停止接收请求并关闭 Runtime。

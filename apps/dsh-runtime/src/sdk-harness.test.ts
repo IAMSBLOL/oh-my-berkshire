@@ -8,9 +8,9 @@ import {
   type DeepSeekHarnessOptions,
   type HarnessNotification,
 } from "@deepseek-ai/dsh-sdk-client";
-import { createRuntimeSessionId, type RuntimeHarnessEvent } from "./contract.js";
-import { createSdkRuntimeHarness } from "./sdk-harness.js";
-import { createRuntime } from "./runtime.js";
+import { createRuntimeSessionId, type RuntimeHarnessEvent } from "./contract.ts";
+import { createSdkRuntimeHarness } from "./sdk-harness.ts";
+import { createRuntime } from "./runtime.ts";
 
 const managedPatchPath = fileURLToPath(
   new URL("../patches/openai-compatible.patch.yml", import.meta.url),
@@ -19,8 +19,11 @@ const managedPatchPath = fileURLToPath(
 class FakeDeepSeekSession {
   finishReason = "stop";
   failWith: Error | undefined;
+  readonly id: string;
 
-  constructor(readonly id = "sdk-session-1") {}
+  constructor(id = "sdk-session-1") {
+    this.id = id;
+  }
 
   async run(
     input: string,
@@ -60,8 +63,11 @@ class FakeDeepSeekHarness {
   readonly sessionImplementation = new FakeDeepSeekSession();
   closeCalls = 0;
   startFailure: Error | undefined;
+  readonly options: DeepSeekHarnessOptions;
 
-  constructor(readonly options: DeepSeekHarnessOptions) {}
+  constructor(options: DeepSeekHarnessOptions) {
+    this.options = options;
+  }
 
   async start(): Promise<void> {
     if (this.startFailure !== undefined) {

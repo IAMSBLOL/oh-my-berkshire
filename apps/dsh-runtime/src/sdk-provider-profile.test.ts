@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createSdkRuntimeHarness } from "./sdk-harness.js";
+import { createSdkRuntimeHarness } from "./sdk-harness.ts";
 
 describe("DeepSeek Harness SDK provider profile", () => {
   it("registers a runtime provider in the real SDK profile without making a model request", async () => {

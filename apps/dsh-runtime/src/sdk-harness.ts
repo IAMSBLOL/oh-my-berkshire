@@ -13,9 +13,9 @@ import {
   type RuntimeHarnessSession,
   type RuntimeInput,
   type RuntimeSessionId,
-} from "./contract.js";
-import { toRuntimeError } from "./runtime-errors.js";
-import { assistantText } from "./sdk-notification.js";
+} from "./contract.ts";
+import { toRuntimeError } from "./runtime-errors.ts";
+import { assistantText } from "./sdk-notification.ts";
 
 interface DeepSeekSessionPort {
   readonly id: string;
@@ -40,11 +40,12 @@ export type DeepSeekHarnessFactory = (options: DeepSeekHarnessOptions) => DeepSe
 
 class DeepSeekRuntimeSession implements RuntimeHarnessSession {
   readonly id: RuntimeSessionId;
+  private readonly session: DeepSeekSessionPort;
+  private readonly apiKeyEnv: string | undefined;
 
-  constructor(
-    private readonly session: DeepSeekSessionPort,
-    private readonly apiKeyEnv: string | undefined,
-  ) {
+  constructor(session: DeepSeekSessionPort, apiKeyEnv: string | undefined) {
+    this.session = session;
+    this.apiKeyEnv = apiKeyEnv;
     try {
       this.id = createRuntimeSessionId(session.id);
     } catch (error) {
