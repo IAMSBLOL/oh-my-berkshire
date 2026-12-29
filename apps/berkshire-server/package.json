@@ -8,6 +8,7 @@
     "prisma:generate": "prisma generate --config prisma.config.ts",
     "db:migrate": "prisma migrate deploy --config prisma.config.ts",
     "db:migrate:dev": "prisma migrate dev --config prisma.config.ts",
+    "dev": "pnpm run db:migrate && nodemon src/main.ts",
     "build": "prisma generate && tsc -b",
     "smoke": "pnpm run build && node --env-file-if-exists=../../.env dist/server-smoke.js",
     "start": "pnpm run db:migrate && pnpm run build && node --env-file-if-exists=../../.env dist/main.js",
@@ -24,6 +25,19 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
+    "nodemon": "^3.1.15",
     "prisma": "^7.10.1"
+  },
+  "nodemonConfig": {
+    "exec": "node --env-file-if-exists=../../.env",
+    "watch": [
+      "src"
+    ],
+    "ext": "ts",
+    "ignore": [
+      "src/**/*.test.ts",
+      "src/server-smoke.ts"
+    ],
+    "signal": "SIGTERM"
   }
 }

@@ -43,3 +43,11 @@ pnpm --filter berkshire-server start
 ```
 
 进程收到 SIGINT 或 SIGTERM 后会停止接收请求，再关闭 Runtime 与数据库连接。重复触发关闭会共享同一关闭操作。任一关闭环节失败时，进程以非零状态退出，并报告稳定的 `shutdown_failure` 类别及失败资源，不输出底层错误详情。Server 持久化测试通过 fake Runtime 和独立临时 SQLite 文件运行，无需访问真实模型。
+
+开发 Server 时可以从仓库根目录启动热重载进程：
+
+```bash
+pnpm dev:server
+```
+
+启动前会应用一次 Prisma 迁移，由 `nodemon` 监听 `apps/berkshire-server/src` 下的 TypeScript 源文件，并排除测试和冒烟脚本。重启会中断在途请求。根目录 `.env`、Prisma schema 和 `dsh-runtime` 的改动不会触发重启；修改 schema 后执行 `pnpm --filter berkshire-server db:migrate:dev`，修改 Runtime 后先构建 `dsh-runtime`，再手动重启 Server。
