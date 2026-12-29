@@ -111,9 +111,11 @@ export function createBerkshireServerApp({
     }
 
     const parsed = executionRequestSchema.safeParse(body);
+    console.log(parsed)
     if (!parsed.success) return context.json(invalidRequestResponse, 400);
 
     const execution = await store.start(parsed.data.sessionId);
+    console.log(execution)
     if (execution === null) {
       return context.json(
         {

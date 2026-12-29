@@ -62,6 +62,7 @@ export class PrismaExecutionStore implements ExecutionStore {
         if (session === null) return null;
         runtimeSessionId = createRuntimeSessionId(session.runtimeSessionId);
       }
+      console.log(65, sessionId)
       const row = await this.client.execution.create({
         data: { sessionId, startedAt: new Date() },
       });
