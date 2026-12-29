@@ -2,7 +2,13 @@ packages:
   - "apps/*"
   - "packages/*"
 allowBuilds:
+  "@deepseek-ai/dsh-subprocess-local": true
   "@prisma/engines": true
   better-sqlite3: true
   esbuild: false
+  koffi: true
+  node-pty: true
   prisma: true
+  protobufjs: true
+minimumReleaseAgeExclude:
+  - nodemon@3.1.15
