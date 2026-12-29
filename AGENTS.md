@@ -46,3 +46,11 @@ triage 沿用五个默认的 canonical 标签：`needs-triage`、`needs-info`、
 - 先检查实际可用的脚本。按改动范围执行 `pnpm lint`（Oxlint）、`pnpm typecheck`、`pnpm test`、`pnpm build` 或对应包的检查。记录实际命令、结果和未运行原因。占位脚本不算验证，禁止为通过检查而弱化断言或跳过失败用例。
 - 本地模型配置来自仓库根目录的 `.env`，变量名和无敏感值的示例维护在 `.env.example`。不要在日志、响应、快照或文档中输出凭据。不要提交 `.env`、开发数据库或 Harness 运行数据。
 - 完成或中断时，更新当前 ticket 的 `Progress`、验收清单和 `## Comments`。交接信息随对应代码一起纳入版本控制。仅在用户明确要求时提交或推送。
+
+## 提交规范
+
+提交信息严格遵循 Conventional Commits 1.0.0：`<type>(<scope>): <description>`，其中 `scope` 可省略。
+
+- `type` 仅使用 `feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`、`revert`；`scope` 使用模块名或改动范围（如 `runtime`、`server`、`agents`）。
+- `description` 使用中文，简洁说明本次改动，结尾不加句号；正文和 footer 与标题之间空一行。
+- 破坏性变更在 `type`/`scope` 后加 `!`，并在 footer 中写 `BREAKING CHANGE: ...`。
