@@ -9,3 +9,45 @@
         baseURL: !!js process.env.OPENAI_BASE_URL
         models:
           - id: !!js process.env.OPENAI_MODEL
+
+# ── 纯对话 + 自定义 Python 工具：关闭内置编码工具 ──
+# 保留 tools / tool-registry-native / agent-loop、tool-skill、MCP（mcp-manager、mcp-resources）
+# 以及自定义工具的提供方；这里不设置 tool-registry-native.allow 白名单。
+
+# 内置文件、终端、任务与协作类工具
+- { id: tool-bash, disabled: true }
+- { id: tool-pwsh, disabled: true }
+- { id: tool-jobs, disabled: true }
+- { id: tool-fs, disabled: true }
+- { id: tool-fs-search, disabled: true }
+- { id: tool-subagent, disabled: true }
+- { id: tool-subagent-fork, disabled: true }
+- { id: tool-subagent-control, disabled: true }
+- { id: tool-agent-team, disabled: true }
+- { id: tool-todo, disabled: true }
+- { id: tool-goal, disabled: true }
+- { id: tool-schedule, disabled: true }
+
+# 内置查询/交互类工具
+- { id: tool-ask-user, disabled: true }
+- { id: present, disabled: true }
+- { id: tool-document, disabled: true }
+- { id: tool-cordis, disabled: true }
+- { id: tool-plugin-manager, disabled: true }
+- { id: tool-web, disabled: true }
+
+# 不是 tool-* 行，但也会注册内置工具：计划模式退出工具
+- { id: plan-mode, disabled: true }
+
+# 以下三项暂不生效，需要时取消注释：
+
+# system-prompt：自定义人设/系统提示词时使用（内容由使用者填写）
+# - id: system-prompt
+#   config:
+#     personaPrefix: 在此填写自定义提示词
+
+# 不注入工作区 AGENTS.md
+# - { id: agent-instructions, disabled: true }
+
+# 不注入进度播报提示
+# - { id: progress-updates, disabled: true }
