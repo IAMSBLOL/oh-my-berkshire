@@ -10,10 +10,10 @@
     "db:migrate:dev": "prisma migrate dev --config prisma.config.ts",
     "dev": "pnpm run db:migrate && nodemon src/main.ts",
     "build": "prisma generate && tsc -b",
-    "smoke": "pnpm run build && node --env-file-if-exists=../../.env dist/server-smoke.js",
+    "smoke": "pnpm run build && node --env-file-if-exists=../../.env dist/smoke/server-smoke.js",
     "start": "pnpm run db:migrate && pnpm run build && node --env-file-if-exists=../../.env dist/main.js",
-    "typecheck": "prisma generate && tsc -b",
-    "test": "prisma generate && tsc -b && vitest run"
+    "typecheck": "prisma generate && tsc -b && tsc -p tsconfig.tests.json",
+    "test": "prisma generate && tsc -b && tsc -p tsconfig.tests.json && vitest run"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
@@ -35,8 +35,7 @@
     ],
     "ext": "ts",
     "ignore": [
-      "src/**/*.test.ts",
-      "src/server-smoke.ts"
+      "src/smoke/**"
     ],
     "signal": "SIGTERM"
   }

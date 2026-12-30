@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
-import { createBerkshireServerApp, type BerkshireServerDependencies } from "./app.ts";
-import type { ServerConfig } from "./config.ts";
+import type { ServerConfig } from "../config/server-config.ts";
+import { createBerkshireServerApp, type BerkshireServerDependencies } from "../http/app.ts";
 
 export interface StartBerkshireServerOptions extends BerkshireServerDependencies {
   readonly config: ServerConfig;
@@ -30,6 +30,18 @@ export function startBerkshireServer(options: StartBerkshireServerOptions) {
   });
 }
 
+function closeHttpServer(server: ReturnType<typeof serve>): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    server.close((error) => {
+      if (error !== undefined) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
 export function closeBerkshireServer(
   server: ReturnType<typeof serve> | undefined,
   dependencies: BerkshireServerDependencies,
@@ -42,15 +54,7 @@ export function closeBerkshireServer(
     const failedResources: BerkshireServerShutdownResource[] = [];
     if (server !== undefined) {
       try {
-        await new Promise<void>((resolve, reject) => {
-          server.close((error) => {
-            if (error !== undefined) {
-              reject(error);
-              return;
-            }
-            resolve();
-          });
-        });
+        await closeHttpServer(server);
       } catch {
         failedResources.push("http_server");
       }

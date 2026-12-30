@@ -8,9 +8,14 @@ import {
   type DeepSeekHarnessOptions,
   type HarnessNotification,
 } from "@deepseek-ai/dsh-sdk-client";
-import { createRuntimeSessionId, type RuntimeHarnessEvent } from "./contract.ts";
-import { createSdkRuntimeHarness } from "./sdk-harness.ts";
-import { createRuntime } from "./runtime.ts";
+import {
+  createRuntime,
+  type Runtime,
+  type RuntimeConfig,
+  type RuntimeEvent,
+} from "../src/index.ts";
+import { createRuntimeWithHarness } from "../src/runtime/runtime.ts";
+import { createSdkHarness } from "../src/sdk/harness.ts";
 
 const managedPatchPath = fileURLToPath(
   new URL("../patches/openai-compatible.patch.yml", import.meta.url),
@@ -88,53 +93,78 @@ class FakeDeepSeekHarness {
   }
 }
 
+function makeRuntime(config: RuntimeConfig): {
+  runtime: Runtime;
+  sdkHarness: FakeDeepSeekHarness;
+} {
+  const created: { harness?: FakeDeepSeekHarness } = {};
+  const runtime = createRuntimeWithHarness(
+    config,
+    createSdkHarness(config, (options) => {
+      const harness = new FakeDeepSeekHarness(options);
+      created.harness = harness;
+      return harness;
+    }),
+  );
+  if (created.harness === undefined) {
+    throw new Error("SDK harness was not created");
+  }
+  return { runtime, sdkHarness: created.harness };
+}
+
 describe("DeepSeek Harness SDK adapter", () => {
   it("converts assistant notifications, results, and session identity to Runtime types", async () => {
-    let sdkHarness: FakeDeepSeekHarness | undefined;
-    const harness = createSdkRuntimeHarness(
-      {
-        model: "test-model",
-        provider: "berkshire-openai",
-        apiKeyEnv: "RUNTIME_TEST_API_KEY",
-        patchFiles: [managedPatchPath],
-      },
-      (options) => {
-        sdkHarness = new FakeDeepSeekHarness(options);
-        return sdkHarness;
-      },
-    );
-    const session = await harness.createSession();
-    const events: RuntimeHarnessEvent[] = [];
+    const { runtime, sdkHarness } = makeRuntime({
+      model: "test-model",
+      provider: "berkshire-openai",
+      apiKeyEnv: "RUNTIME_TEST_API_KEY",
+      patches: [managedPatchPath],
+      dshBin: "dsh-test-bin",
+      cwd: "/tmp/runtime-cwd",
+      profile: "test-profile",
+      dshHome: "/tmp/dsh-home",
+      requestTimeoutMs: 1000,
+      initializeTimeoutMs: 2000,
+      shutdownTimeoutMs: 3000,
+    });
+    const session = runtime.session();
+    const events: RuntimeEvent[] = [];
 
-    const result = await session.execute(
-      { text: "hello" },
-      { onEvent: (event) => events.push(event) },
-    );
+    const result = await session.run("hello", { onEvent: (event) => events.push(event) });
 
-    expect(result).toEqual({ output: "reply:hello" });
-    expect(session.id).toEqual(createRuntimeSessionId("sdk-session-1"));
-    expect(events).toEqual([{ type: "output", text: "reply:hello" }]);
-    expect(sdkHarness?.options.provider).toBe("berkshire-openai");
-    expect(sdkHarness?.options.model).toBe("test-model");
-    expect(sdkHarness?.options.patches).toEqual([managedPatchPath]);
-    await harness.close();
+    expect(result).toEqual({
+      sessionId: "sdk-session-1",
+      finalResponse: "reply:hello",
+      finishReason: "stop",
+    });
+    expect(session.id).toBe("sdk-session-1");
+    expect(events.map((event) => event.type)).toEqual(["started", "output", "completed"]);
+    expect(events.filter((event) => event.type === "output")).toEqual([
+      { type: "output", sessionId: "sdk-session-1", text: "reply:hello" },
+    ]);
+    expect(sdkHarness.options).toMatchObject({
+      model: "test-model",
+      provider: "berkshire-openai",
+      patches: [managedPatchPath],
+      dshBin: "dsh-test-bin",
+      cwd: "/tmp/runtime-cwd",
+      profile: "test-profile",
+      dshHome: "/tmp/dsh-home",
+      requestTimeoutMs: 1000,
+      initializeTimeoutMs: 2000,
+      shutdownTimeoutMs: 3000,
+    });
+    await runtime.close();
   });
 
   it("uses the managed provider patch and keeps it after close", async () => {
-    let sdkHarness: FakeDeepSeekHarness | undefined;
-    const harness = createSdkRuntimeHarness(
-      {
-        model: "test-model",
-        provider: "berkshire-openai",
-        apiKeyEnv: "OPENAI_API_KEY",
-        patchFiles: [managedPatchPath],
-      },
-      (options) => {
-        sdkHarness = new FakeDeepSeekHarness(options);
-        return sdkHarness;
-      },
-    );
-    const patchPath = sdkHarness?.options.patches?.[0];
+    const { runtime, sdkHarness } = makeRuntime({
+      model: "test-model",
+      provider: "berkshire-openai",
+      apiKeyEnv: "OPENAI_API_KEY",
+      patches: [managedPatchPath],
+    });
+    const patchPath = sdkHarness.options.patches?.[0];
     if (patchPath === undefined) {
       throw new Error("Managed provider patch was not passed to the SDK");
     }
@@ -144,8 +174,8 @@ describe("DeepSeek Harness SDK adapter", () => {
     expect(patch).toContain("apiKeyEnv: OPENAI_API_KEY");
     expect(patch).not.toContain("do-not-write-this-key");
     expect(existsSync(patchPath)).toBe(true);
-    await Promise.all([harness.close(), harness.close()]);
-    expect(sdkHarness?.closeCalls).toBe(1);
+    await Promise.all([runtime.close(), runtime.close()]);
+    expect(sdkHarness.closeCalls).toBe(1);
     expect(existsSync(patchPath)).toBe(true);
   });
 
@@ -155,28 +185,31 @@ describe("DeepSeek Harness SDK adapter", () => {
     [new TransportClosedError("process exited"), "transport"],
     [new Error("model request failed"), "execution"],
   ] as const)("maps %s to Runtime error code %s", async (error, code) => {
-    const sdkHarness = new FakeDeepSeekHarness({ model: "test-model" });
-    const harness = createSdkRuntimeHarness({ model: "test-model" }, () => sdkHarness);
-    const session = await harness.createSession();
+    const { runtime, sdkHarness } = makeRuntime({ model: "test-model" });
+    const session = runtime.session();
     sdkHarness.sessionImplementation.failWith = error;
 
-    await expect(session.execute({ text: "hello" })).rejects.toMatchObject({
+    await expect(session.run("hello")).rejects.toMatchObject({
       name: "RuntimeError",
       code,
     });
-    await harness.close();
+    await runtime.close();
   });
 
   it("maps SDK startup failures to Runtime initialization errors", async () => {
-    const sdkHarness = new FakeDeepSeekHarness({ model: "test-model" });
+    const { runtime, sdkHarness } = makeRuntime({ model: "test-model" });
     sdkHarness.startFailure = new Error("SDK handshake failed");
-    const harness = createSdkRuntimeHarness({ model: "test-model" }, () => sdkHarness);
+    const session = runtime.session();
 
-    await expect(harness.createSession()).rejects.toMatchObject({
+    await expect(runtime.start()).rejects.toMatchObject({
       name: "RuntimeError",
       code: "initialization",
     });
-    await harness.close();
+    await expect(session.run("hello")).rejects.toMatchObject({
+      name: "RuntimeError",
+      code: "initialization",
+    });
+    await runtime.close();
   });
 
   it("redacts the configured API key from SDK errors", async () => {
@@ -184,23 +217,17 @@ describe("DeepSeek Harness SDK adapter", () => {
     const previousValue = process.env[variableName];
     process.env[variableName] = "do-not-write-this-key";
     try {
-      const sdkHarness = new FakeDeepSeekHarness({ model: "test-model" });
-      const harness = createSdkRuntimeHarness(
-        {
-          model: "test-model",
-          apiKeyEnv: variableName,
-        },
-        () => sdkHarness,
-      );
-      const session = await harness.createSession();
+      const { runtime, sdkHarness } = makeRuntime({
+        model: "test-model",
+        apiKeyEnv: variableName,
+      });
+      const session = runtime.session();
       sdkHarness.sessionImplementation.failWith = new Error(
         "provider failed with do-not-write-this-key",
       );
 
-      await expect(session.execute({ text: "hello" })).rejects.toThrow(
-        "provider failed with [redacted]",
-      );
-      await harness.close();
+      await expect(session.run("hello")).rejects.toThrow("provider failed with [redacted]");
+      await runtime.close();
     } finally {
       if (previousValue === undefined) {
         delete process.env[variableName];
@@ -215,18 +242,15 @@ describe("DeepSeek Harness SDK adapter", () => {
     const previousValue = process.env[variableName];
     process.env[variableName] = "do-not-write-this-key";
     try {
-      const sdkHarness = new FakeDeepSeekHarness({ model: "test-model" });
-      const harness = createSdkRuntimeHarness(
-        { model: "test-model", apiKeyEnv: variableName },
-        () => sdkHarness,
-      );
-      const session = await harness.createSession();
+      const { runtime, sdkHarness } = makeRuntime({
+        model: "test-model",
+        apiKeyEnv: variableName,
+      });
+      const session = runtime.session();
       sdkHarness.sessionImplementation.finishReason = "error";
 
-      await expect(session.execute({ text: "do-not-write-this-key" })).rejects.toThrow(
-        "reply:[redacted]",
-      );
-      await harness.close();
+      await expect(session.run("do-not-write-this-key")).rejects.toThrow("reply:[redacted]");
+      await runtime.close();
     } finally {
       if (previousValue === undefined) {
         delete process.env[variableName];
@@ -237,28 +261,27 @@ describe("DeepSeek Harness SDK adapter", () => {
   });
 
   it("rejects an SDK native error result with a Runtime execution error", async () => {
-    const sdkHarness = new FakeDeepSeekHarness({ model: "test-model" });
-    const harness = createSdkRuntimeHarness({ model: "test-model" }, () => sdkHarness);
-    const session = await harness.createSession();
+    const { runtime, sdkHarness } = makeRuntime({ model: "test-model" });
+    const session = runtime.session();
     sdkHarness.sessionImplementation.finishReason = "error";
 
-    await expect(session.execute({ text: "hello" })).rejects.toMatchObject({
+    await expect(session.run("hello")).rejects.toMatchObject({
       name: "RuntimeError",
       code: "execution",
       message: "reply:hello",
     });
-    await harness.close();
+    await runtime.close();
   });
 
   it("refuses a resumed Session when the SDK returns another identity", async () => {
-    const sdkHarness = new FakeDeepSeekHarness({ model: "test-model" });
+    const { runtime, sdkHarness } = makeRuntime({ model: "test-model" });
     sdkHarness.resumeSession = async () => new FakeDeepSeekSession("other-session");
-    const harness = createSdkRuntimeHarness({ model: "test-model" }, () => sdkHarness);
 
-    await expect(
-      harness.resumeSession(createRuntimeSessionId("requested-session")),
-    ).rejects.toMatchObject({ name: "RuntimeError", code: "protocol" });
-    await harness.close();
+    await expect(runtime.resumeSession("requested-session")).rejects.toMatchObject({
+      name: "RuntimeError",
+      code: "protocol",
+    });
+    await runtime.close();
   });
 
   it("uses the official SDK when no fake Harness seam is supplied", async () => {

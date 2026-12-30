@@ -4,7 +4,7 @@ import {
   SdkProtocolError,
   TransportClosedError,
 } from "@deepseek-ai/dsh-sdk-client";
-import { RuntimeError } from "./contract.ts";
+import { RuntimeError } from "../shared/contract.ts";
 
 type RuntimeErrorFallback = "initialization" | "execution" | "transport" | "protocol";
 

@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseServerConfig } from "./config.ts";
+import { parseServerConfig } from "../src/config/server-config.ts";
 
 const validEnvironment = {
   OPENAI_BASE_URL: "https://relay.example.com/v1",
@@ -55,7 +55,7 @@ describe("Server 运行配置", () => {
     });
 
     expect(config.port).toBe(4312);
-    expect(config.runtime.patchFiles[0]).toMatch(/apps[\\/]dsh-runtime[\\/]patches/);
+    expect(config.runtime.patches[0]).toMatch(/apps[\\/]dsh-runtime[\\/]patches/);
   });
 
   it("支持以 Runtime 包目录为基准的 patch 路径", () => {
@@ -64,7 +64,7 @@ describe("Server 运行配置", () => {
       BERKSHIRE_DSH_PATCH_FILE: "patches/openai-compatible.patch.yml",
     });
 
-    expect(config.runtime.patchFiles[0]).toMatch(
+    expect(config.runtime.patches[0]).toMatch(
       /apps[\\/]dsh-runtime[\\/]patches[\\/]openai-compatible\.patch\.yml$/,
     );
   });

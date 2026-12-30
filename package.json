@@ -10,8 +10,8 @@
     "dev:server": "pnpm --filter berkshire-server dev",
     "start:server": "pnpm --filter berkshire-server start",
     "lint": "oxlint --type-aware --deny-warnings . && oxfmt --check .",
-    "typecheck": "tsc -b",
-    "test": "tsc -b && vitest run",
+    "typecheck": "tsc -b && tsc -p apps/dsh-runtime/tsconfig.tests.json && tsc -p apps/berkshire-server/tsconfig.tests.json",
+    "test": "tsc -b && tsc -p apps/dsh-runtime/tsconfig.tests.json && tsc -p apps/berkshire-server/tsconfig.tests.json && vitest run",
     "build": "tsc -b --force"
   },
   "devDependencies": {

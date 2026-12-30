@@ -16,9 +16,9 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsc -p tsconfig.json && vitest run",
-    "smoke": "pnpm run build && node --env-file-if-exists=../../.env dist/runtime-smoke.js"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json",
+    "test": "tsc -p tsconfig.json && tsc -p tsconfig.tests.json && vitest run",
+    "smoke": "pnpm run build && node --env-file-if-exists=../../.env dist/smoke/runtime-smoke.js"
   },
   "dependencies": {
     "@deepseek-ai/dsh-sdk-client": "0.4.0-alpha.2",

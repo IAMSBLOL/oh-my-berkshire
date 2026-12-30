@@ -6,9 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { z } from "zod";
-import { createRuntimeSessionId, RuntimeError, type Runtime, type RuntimeInput } from "dsh-runtime";
-import { createBerkshireServerApp } from "./app.ts";
-import { PrismaExecutionStore, StoreError, type ExecutionStore } from "./store.ts";
+import { RuntimeError, type Runtime, type RuntimeSession } from "dsh-runtime";
+import { PrismaExecutionStore } from "../src/execution/prisma-store.ts";
+import { StoreError, type ExecutionStore } from "../src/execution/store.ts";
+import { createBerkshireServerApp } from "../src/http/app.ts";
 
 const directory = mkdtempSync(join(tmpdir(), "berkshire-test-"));
 const template = join(directory, "migrated.db");
@@ -38,18 +39,20 @@ beforeEach(() => {
   };
 });
 
-function fakeRuntime(run: (input: RuntimeInput, sessionId: string) => Promise<string>): Runtime {
+function fakeRuntime(run: (input: string, sessionId: string) => Promise<string>): Runtime {
+  const session = (id: string): RuntimeSession => ({
+    id,
+    async run(input) {
+      return { sessionId: id, finalResponse: await run(input, id), finishReason: "stop" };
+    },
+  });
   return {
-    async createSession() {
-      return this.resumeSession(createRuntimeSessionId(crypto.randomUUID()));
+    async start() {},
+    session(sessionId) {
+      return session(sessionId ?? crypto.randomUUID());
     },
     async resumeSession(id) {
-      return {
-        id,
-        async execute(input) {
-          return { sessionId: id, output: await run(input, id.value) };
-        },
-      };
+      return session(id);
     },
     async close() {},
   };
@@ -105,7 +108,7 @@ it("迁移后写入关联和结果，重新打开数据库后可查询并继续�
 
   await store.close();
   store = new PrismaExecutionStore(url);
-  const runtime = fakeRuntime(async (input, id) => JSON.stringify({ input, id }));
+  const runtime = fakeRuntime(async (text, id) => JSON.stringify({ input: { text }, id }));
   const restarted = createBerkshireServerApp({ store, runtime });
   const saved = await restarted.request("/executions/" + first.executionId);
   expect(await saved.json()).toEqual(first);
@@ -121,7 +124,7 @@ it("迁移后写入关联和结果，重新打开数据库后可查询并继续�
 it("同一会话的执行可分别查询，后开始的请求先失败也不会覆盖进行中的结果", async () => {
   const started = Promise.withResolvers<void>();
   const result = Promise.withResolvers<string>();
-  const runtime = fakeRuntime(async ({ text }) => {
+  const runtime = fakeRuntime(async (text) => {
     if (text === "慢") {
       started.resolve();
       return result.promise;
@@ -168,10 +171,10 @@ it("同一会话的执行可分别查询，后开始的请求先失败也不会�
   ).toEqual({ id: completed.executionId });
 });
 
-it.each(["create", "resume", "execute"])("在 %s 失败时仅保存安全诊断", async (stage) => {
+it.each(["session", "resume", "run"])("在 %s 失败时仅保存安全诊断", async (stage) => {
   const secret = "private diagnostic";
   const error = new RuntimeError("initialization", secret);
-  const runtime = fakeRuntime(async ({ text }) => {
+  const runtime = fakeRuntime(async (text) => {
     if (text === "首次") return "ok";
     throw new Error(secret);
   });
@@ -179,9 +182,9 @@ it.each(["create", "resume", "execute"])("在 %s 失败时仅保存安全诊断"
     store,
     runtime: {
       ...runtime,
-      async createSession() {
-        if (stage === "create") throw error;
-        return runtime.createSession();
+      session(sessionId) {
+        if (stage === "session") throw error;
+        return runtime.session(sessionId);
       },
       async resumeSession() {
         throw error;
@@ -190,16 +193,16 @@ it.each(["create", "resume", "execute"])("在 %s 失败时仅保存安全诊断"
   });
   const sessionId = stage === "resume" ? (await execute(app, "首次")).sessionId : undefined;
   const response = await post(app, "private request", sessionId);
-  expect(response.status).toBe(stage === "execute" ? 502 : 503);
+  expect(response.status).toBe(stage === "run" ? 502 : 503);
   const id = z.uuid().parse(response.headers.get("X-Execution-Id"));
   const row = database.prepare("SELECT * FROM Execution WHERE id = ?").get(id);
   expect(row).toMatchObject({
     status: "failed",
-    failureCode: stage === "execute" ? "unexpected" : "initialization",
+    failureCode: stage === "run" ? "unexpected" : "initialization",
     output: null,
     completedAt: null,
     failedAt: expect.any(String),
-    sessionId: stage === "create" ? null : (sessionId ?? expect.any(String)),
+    sessionId: stage === "session" ? null : (sessionId ?? expect.any(String)),
   });
   expect(JSON.stringify(row)).not.toContain("private");
   expect(await response.text()).not.toContain(secret);

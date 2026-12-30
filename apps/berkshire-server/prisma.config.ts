@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync } from "node:fs";
 import { loadEnvFile } from "node:process";
 import { defineConfig } from "prisma/config";
-import { databaseUrlSchema } from "./src/config.ts";
+import { databaseUrlSchema } from "./src/config/server-config.ts";
 
 const environment = new URL("../../.env", import.meta.url);
 if (existsSync(environment)) loadEnvFile(environment);

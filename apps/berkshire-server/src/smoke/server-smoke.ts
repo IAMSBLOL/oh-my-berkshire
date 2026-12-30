@@ -6,13 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRuntime, RuntimeError, type RuntimeErrorCode } from "dsh-runtime";
 import { z } from "zod";
-import { parseServerConfig } from "./config.ts";
+import { parseServerConfig } from "../config/server-config.ts";
+import { PrismaExecutionStore } from "../execution/prisma-store.ts";
+import { StoreError } from "../execution/store.ts";
 import {
   BerkshireServerShutdownError,
   closeBerkshireServer,
   startBerkshireServer,
-} from "./server.ts";
-import { PrismaExecutionStore, StoreError } from "./store.ts";
+} from "../lifecycle/server.ts";
 
 const smokeResponseSchema = z.object({
   executionId: z.uuid(),
@@ -37,7 +38,7 @@ function migrateDatabase(databaseUrl: string): void {
   const prismaCli = createRequire(import.meta.url).resolve("prisma/build/index.js");
   try {
     execFileSync(process.execPath, [prismaCli, "migrate", "deploy"], {
-      cwd: new URL("../", import.meta.url),
+      cwd: new URL("../../", import.meta.url),
       env: { ...process.env, DATABASE_URL: databaseUrl },
       stdio: "pipe",
     });
@@ -48,12 +49,40 @@ function migrateDatabase(databaseUrl: string): void {
 
 async function assertRuntimeClosed(runtime: ReturnType<typeof createRuntime>): Promise<void> {
   try {
-    await runtime.createSession();
+    runtime.session();
   } catch (error) {
     if (error instanceof RuntimeError && error.code === "closed") return;
     throw error;
   }
   throw new RuntimeError("protocol", "Server smoke test could create a session after shutdown");
+}
+
+async function postExecution(
+  port: number,
+  text: string,
+  sessionId?: string,
+): Promise<z.infer<typeof smokeResponseSchema>> {
+  smokePhase = sessionId === undefined ? "HTTP execution" : "HTTP follow-up execution";
+  const request = await fetch(`http://127.0.0.1:${port}/executions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, sessionId }),
+  });
+  smokePhase = "HTTP response validation";
+  smokeHttpStatus = request.status;
+  const rawResponse: unknown = await request.json();
+  smokeBodyKeys =
+    rawResponse !== null && typeof rawResponse === "object"
+      ? Object.keys(rawResponse).sort().join(",")
+      : typeof rawResponse;
+  if (request.status !== 200) {
+    const failure = failureResponseSchema.safeParse(rawResponse);
+    const failureCode = failure.success
+      ? (httpFailureCodes[failure.data.error.code] ?? "protocol")
+      : "protocol";
+    throw new RuntimeError(failureCode, "Server smoke test returned a non-success response");
+  }
+  return smokeResponseSchema.parse(rawResponse);
 }
 
 async function runSmokeTest(): Promise<void> {
@@ -87,27 +116,10 @@ async function runSmokeTest(): Promise<void> {
       throw new RuntimeError("protocol", "Server smoke test could not determine the HTTP port");
     }
 
-    smokePhase = "HTTP execution";
-    const request = await fetch(`http://127.0.0.1:${address.port}/executions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: "Reply with exactly: BERKSHIRE_SERVER_SMOKE_OK" }),
-    });
-    smokePhase = "HTTP response validation";
-    smokeHttpStatus = request.status;
-    const rawResponse: unknown = await request.json();
-    smokeBodyKeys =
-      rawResponse !== null && typeof rawResponse === "object"
-        ? Object.keys(rawResponse).sort().join(",")
-        : typeof rawResponse;
-    if (request.status !== 200) {
-      const failure = failureResponseSchema.safeParse(rawResponse);
-      const failureCode = failure.success
-        ? (httpFailureCodes[failure.data.error.code] ?? "protocol")
-        : "protocol";
-      throw new RuntimeError(failureCode, "Server smoke test returned a non-success response");
-    }
-    const response = smokeResponseSchema.parse(rawResponse);
+    const response = await postExecution(
+      address.port,
+      "Reply with exactly: BERKSHIRE_SERVER_SMOKE_OK",
+    );
     if (response.output.trim().length === 0) {
       throw new RuntimeError(
         "protocol",
@@ -133,6 +145,22 @@ async function runSmokeTest(): Promise<void> {
       persisted.output.trim().length === 0
     ) {
       throw new RuntimeError("protocol", "Server smoke test could not query the persisted result");
+    }
+
+    const followUp = await postExecution(
+      address.port,
+      "Reply with exactly: BERKSHIRE_SERVER_SMOKE_OK",
+      response.sessionId,
+    );
+    if (
+      followUp.executionId === response.executionId ||
+      followUp.sessionId !== response.sessionId ||
+      followUp.runtimeSessionId !== response.runtimeSessionId ||
+      followUp.output.trim().length === 0 ||
+      events.output < 2 ||
+      events.completed < 2
+    ) {
+      throw new RuntimeError("protocol", "Server smoke test could not continue the session");
     }
     smokeCompleted = true;
   } finally {

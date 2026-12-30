@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createSdkRuntimeHarness } from "./sdk-harness.ts";
+import { createRuntime } from "../src/index.ts";
 
 describe("DeepSeek Harness SDK provider profile", () => {
   it("registers a runtime provider in the real SDK profile without making a model request", async () => {
@@ -19,21 +19,22 @@ describe("DeepSeek Harness SDK provider profile", () => {
     process.env.OPENAI_BASE_URL = "https://example.invalid/v1";
     process.env.OPENAI_MODEL = "runtime-route-probe-model";
     try {
-      const harness = createSdkRuntimeHarness({
+      const runtime = createRuntime({
         model: "runtime-route-probe-model",
         provider: "berkshire-openai",
         apiKeyEnv: "OPENAI_API_KEY",
-        patchFiles: [
+        patches: [
           fileURLToPath(new URL("../patches/openai-compatible.patch.yml", import.meta.url)),
         ],
         dshHome,
       });
       try {
-        const session = await harness.createSession();
+        await runtime.start();
+        const session = runtime.session();
 
-        expect(session.id.value).not.toBe("");
+        expect(session.id).not.toBe("");
       } finally {
-        await harness.close();
+        await runtime.close();
       }
     } finally {
       rmSync(dshHome, { recursive: true, force: true });
@@ -45,5 +46,5 @@ describe("DeepSeek Harness SDK provider profile", () => {
         }
       }
     }
-  });
+  }, 30_000);
 });

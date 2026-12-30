@@ -1,11 +1,11 @@
 import { createRuntime } from "dsh-runtime";
-import { parseServerConfig } from "./config.ts";
+import { parseServerConfig } from "./config/server-config.ts";
+import { PrismaExecutionStore } from "./execution/prisma-store.ts";
 import {
   BerkshireServerShutdownError,
   closeBerkshireServer,
   startBerkshireServer,
-} from "./server.ts";
-import { PrismaExecutionStore } from "./store.ts";
+} from "./lifecycle/server.ts";
 
 async function main(): Promise<void> {
   const config = parseServerConfig(process.env);

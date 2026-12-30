@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRuntime, RuntimeError } from "./index.ts";
+import { createRuntime, RuntimeError } from "../index.ts";
 
 const smokeEnvironmentSchema = z.object({
   OPENAI_BASE_URL: z.url(),
@@ -12,7 +12,7 @@ const smokeEnvironmentSchema = z.object({
 });
 
 const defaultPatchFile = fileURLToPath(
-  new URL("../patches/openai-compatible.patch.yml", import.meta.url),
+  new URL("../../patches/openai-compatible.patch.yml", import.meta.url),
 );
 
 function resolvePatchFile(value: string | undefined): string {
@@ -37,25 +37,23 @@ async function runSmokeTest(): Promise<void> {
     model: environment.OPENAI_MODEL,
     provider: "berkshire-openai",
     apiKeyEnv: "OPENAI_API_KEY",
-    patchFiles: [resolvePatchFile(environment.BERKSHIRE_DSH_PATCH_FILE)],
-    executionTimeoutMs: 120_000,
+    patches: [resolvePatchFile(environment.BERKSHIRE_DSH_PATCH_FILE)],
+    requestTimeoutMs: 120_000,
   });
 
   try {
-    const session = await runtime.createSession();
+    await runtime.start();
+    const session = runtime.session();
     let receivedAssistantOutput = false;
-    const result = await session.execute(
-      { text: "Reply with exactly: RUNTIME_SMOKE_OK" },
-      {
-        onEvent: (event) => {
-          if (event.type === "output") {
-            receivedAssistantOutput = true;
-          }
-        },
+    const result = await session.run("Reply with exactly: RUNTIME_SMOKE_OK", {
+      onEvent: (event) => {
+        if (event.type === "output") {
+          receivedAssistantOutput = true;
+        }
       },
-    );
+    });
 
-    if (result.output.trim() !== "RUNTIME_SMOKE_OK" || !receivedAssistantOutput) {
+    if (result.finalResponse.trim() !== "RUNTIME_SMOKE_OK" || !receivedAssistantOutput) {
       throw new RuntimeError(
         "protocol",
         "Runtime smoke test did not observe the expected assistant response",

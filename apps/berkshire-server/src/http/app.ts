@@ -9,10 +9,10 @@ import { z } from "zod";
 import {
   executionIdSchema,
   sessionIdSchema,
+  StoreError,
   type ExecutionRecord,
   type ExecutionStore,
-  StoreError,
-} from "./store.ts";
+} from "../execution/store.ts";
 
 const executionRequestSchema = z.strictObject({
   text: z.string().refine((text) => text.trim().length > 0),
@@ -23,26 +23,43 @@ const invalidRequestResponse = {
   error: { code: "invalid_request", message: "Request body must include non-empty text." },
 };
 
-const unavailable = {
+const missingSessionResponse = {
+  error: { code: "session_not_found", message: "Session was not found." },
+};
+
+const missingExecutionResponse = {
+  error: { code: "execution_not_found", message: "Execution was not found." },
+};
+
+const persistenceFailureResponse = {
+  error: { code: "persistence_failure", message: "Execution storage is unavailable." },
+};
+
+const internalErrorResponse = {
+  error: { code: "internal_error", message: "The server could not complete the request." },
+};
+
+const runtimeUnavailable = {
   status: 503,
   error: { code: "runtime_unavailable", message: "Agent runtime is unavailable." },
 } as const;
-const executionFailure = {
+
+const runtimeExecutionFailure = {
   status: 502,
   error: { code: "runtime_failure", message: "Agent execution failed." },
 } as const;
 
 const runtimeFailures = {
-  initialization: unavailable,
-  execution: executionFailure,
+  initialization: runtimeUnavailable,
+  execution: runtimeExecutionFailure,
   timeout: {
     status: 504,
     error: { code: "execution_timeout", message: "Agent execution timed out." },
   },
-  protocol: executionFailure,
-  transport: executionFailure,
-  closed: unavailable,
-  unexpected: executionFailure,
+  protocol: runtimeExecutionFailure,
+  transport: runtimeExecutionFailure,
+  closed: runtimeUnavailable,
+  unexpected: runtimeExecutionFailure,
 } as const satisfies Record<
   RuntimeErrorCode | "unexpected",
   {
@@ -50,10 +67,6 @@ const runtimeFailures = {
     error: { code: string; message: string };
   }
 >;
-
-const missingExecution = {
-  error: { code: "execution_not_found", message: "Execution was not found." },
-};
 
 export interface BerkshireServerDependencies {
   readonly runtime: Runtime;
@@ -75,6 +88,15 @@ function executionResponse(row: ExecutionRecord) {
   };
 }
 
+async function finishAsPersistenceFailure(store: ExecutionStore, id: string): Promise<void> {
+  try {
+    await store.finish(id, { status: "failed", failureCode: "persistence_failure" });
+  } catch (error) {
+    if (error instanceof StoreError) throw error;
+    throw new StoreError(error);
+  }
+}
+
 export function createBerkshireServerApp({
   runtime,
   store,
@@ -84,19 +106,9 @@ export function createBerkshireServerApp({
 
   app.onError((error, context) => {
     if (error instanceof StoreError) {
-      return context.json(
-        {
-          error: { code: "persistence_failure", message: "Execution storage is unavailable." },
-        },
-        503,
-      );
+      return context.json(persistenceFailureResponse, 503);
     }
-    return context.json(
-      {
-        error: { code: "internal_error", message: "The server could not complete the request." },
-      },
-      500,
-    );
+    return context.json(internalErrorResponse, 500);
   });
 
   app.post("/executions", async (context) => {
@@ -111,18 +123,11 @@ export function createBerkshireServerApp({
     }
 
     const parsed = executionRequestSchema.safeParse(body);
-    console.log(parsed)
     if (!parsed.success) return context.json(invalidRequestResponse, 400);
 
     const execution = await store.start(parsed.data.sessionId);
-    console.log(execution)
     if (execution === null) {
-      return context.json(
-        {
-          error: { code: "session_not_found", message: "Session was not found." },
-        },
-        404,
-      );
+      return context.json(missingSessionResponse, 404);
     }
 
     const { id, runtimeSessionId } = execution;
@@ -130,44 +135,37 @@ export function createBerkshireServerApp({
     try {
       const session =
         runtimeSessionId === null
-          ? await runtime.createSession()
+          ? runtime.session()
           : await runtime.resumeSession(runtimeSessionId);
       if (runtimeSessionId === null) await store.associate(id, session.id);
-      const result = await session.execute({ text: parsed.data.text }, { onEvent: onRuntimeEvent });
-      output = result.output;
+      const result = await session.run(parsed.data.text, { onEvent: onRuntimeEvent });
+      output = result.finalResponse;
     } catch (error) {
+      context.header("X-Execution-Id", id);
       if (error instanceof StoreError) {
-        context.header("X-Execution-Id", id);
-        try {
-          await store.finish(id, { status: "failed", failureCode: "persistence_failure" });
-        } catch (finishError) {
-          if (finishError instanceof StoreError) throw finishError;
-          throw new StoreError(finishError);
-        }
+        await finishAsPersistenceFailure(store, id);
         throw error;
       }
       const failureCode = error instanceof RuntimeError ? error.code : "unexpected";
-      context.header("X-Execution-Id", id);
       await store.finish(id, { status: "failed", failureCode });
       const failure = runtimeFailures[failureCode];
       return context.json({ error: failure.error }, failure.status);
     }
 
-    let record: ExecutionRecord;
     try {
-      record = await store.finish(id, { status: "completed", output });
+      const record = await store.finish(id, { status: "completed", output });
+      return context.json(executionResponse(record));
     } catch (error) {
       context.header("X-Execution-Id", id);
       throw error;
     }
-    return context.json(executionResponse(record));
   });
 
   app.get("/executions/:id", async (context) => {
     const id = executionIdSchema.safeParse(context.req.param("id"));
-    if (!id.success) return context.json(missingExecution, 404);
+    if (!id.success) return context.json(missingExecutionResponse, 404);
     const record = await store.find(id.data);
-    if (record === null) return context.json(missingExecution, 404);
+    if (record === null) return context.json(missingExecutionResponse, 404);
     return context.json(executionResponse(record));
   });
 

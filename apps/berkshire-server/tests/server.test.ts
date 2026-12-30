@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import type { Runtime } from "dsh-runtime";
-import { closeBerkshireServer, startBerkshireServer } from "./server.ts";
-import type { ServerConfig } from "./config.ts";
-import type { ExecutionStore } from "./store.ts";
+import type { ServerConfig } from "../src/config/server-config.ts";
+import type { ExecutionStore } from "../src/execution/store.ts";
+import { closeBerkshireServer, startBerkshireServer } from "../src/lifecycle/server.ts";
 
 const config: ServerConfig = {
   port: 0,
@@ -11,14 +11,15 @@ const config: ServerConfig = {
     model: "test-model",
     provider: "berkshire-openai",
     apiKeyEnv: "OPENAI_API_KEY",
-    patchFiles: ["apps/dsh-runtime/patches/openai-compatible.patch.yml"],
+    patches: ["apps/dsh-runtime/patches/openai-compatible.patch.yml"],
     dshHome: ".dsh-data",
   },
 };
 
 function createRuntime(close: () => Promise<void>): Runtime {
   return {
-    async createSession() {
+    async start() {},
+    session() {
       throw new Error("Session creation is not part of the shutdown test");
     },
     async resumeSession() {

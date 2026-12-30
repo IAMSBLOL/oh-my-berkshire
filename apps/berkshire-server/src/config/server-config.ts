@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
-import { z } from "zod";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 
-const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const repositoryRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const defaultPatchFile = resolve(
   repositoryRoot,
   "apps/dsh-runtime/patches/openai-compatible.patch.yml",
@@ -39,7 +39,7 @@ export interface ServerConfig {
     readonly model: string;
     readonly provider: "berkshire-openai";
     readonly apiKeyEnv: "OPENAI_API_KEY";
-    readonly patchFiles: readonly [string];
+    readonly patches: readonly [string];
     readonly dshHome: string;
   };
 }
@@ -63,7 +63,7 @@ export function parseServerConfig(input: unknown): ServerConfig {
       model: parsed.OPENAI_MODEL,
       provider: "berkshire-openai",
       apiKeyEnv: "OPENAI_API_KEY",
-      patchFiles: [resolvePatchFile(parsed.BERKSHIRE_DSH_PATCH_FILE)],
+      patches: [resolvePatchFile(parsed.BERKSHIRE_DSH_PATCH_FILE)],
       dshHome: resolve(repositoryRoot, parsed.BERKSHIRE_DSH_HOME ?? defaultDshHome),
     },
   };
